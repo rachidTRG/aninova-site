@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>أنمي نوفا — ANINOVA | دليل الأنمي العربي</title>
+  <meta name="description" content="أنمي نوفا: دليلك لاكتشاف الأنمي — مشاهدة الحلقات عبر سيرفرات متعددة، جدول الحلقات الأسبوعي، مقالات ومراجعات، وحساب للتعليق على الحلقات." />
+  <meta name="theme-color" content="#05070f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23070b18'/%3E%3Cpath d='M14 33 L24 13 L34 33' fill='none' stroke='%2300d4ff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='34' r='3.6' fill='%23ff4d8d'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!--
+    ============================================================
+    ANINOVA — quick map
+    ------------------------------------------------------------
+    - Episode servers  : /admin  (token = ADMIN_TOKEN in .env)
+                         or edit sources.js (merged with /admin links)
+    - Daily sync       : npm run sync  (also runs inside server/sync.js)
+    - Ads (5 slots)    : edit ads-config.js   (AdSense / custom / global; ads.txt auto)
+    - Accounts / SMTP  : .env  (see README.md)
+    - Legal pages      : server/pages.js  (/privacy, /terms, /about)
+    - SEO / sitemap    : server/seo.js    (/robots.txt, /sitemap.xml, /anime/:id)
+    - Backend          : server/  (npm start -> http://localhost:3000)
+    Every [data-ad-slot] element below is filled at runtime from ads-config.js
+    after the visitor accepts the cookie/ad consent banner.
+    ============================================================
+  -->
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
+  <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- ================= HEADER ================= -->
+  <header class="site-header" id="site-header">
+    <div class="wrap header-inner">
+      <a class="logo" href="#home" aria-label="أنمي نوفا — الرئيسية">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="42" height="42" fill="none">
+            <defs>
+              <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7c5cff"/><stop offset=".55" stop-color="#00d4ff"/><stop offset="1" stop-color="#ff4d8d"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="44" height="44" rx="14" stroke="url(#lg)" stroke-width="2.5"/>
+            <path d="M14 31 L24 13 L34 31" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="24" cy="33" r="3.4" fill="url(#lg)"/>
+          </svg>
+        </span>
+        <span class="logo-text">
+          <span class="logo-latin">ANINOVA</span>
+          <span class="logo-ar">أنمي نوفا</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" id="main-nav" aria-label="التنقل الرئيسي">
+        <a href="#home" class="active">الرئيسية</a>
+        <a href="#latest">أحدث الحلقات</a>
+        <a href="#trending">الأكثر رواجًا</a>
+        <a href="#discover">اكتشف</a>
+        <a href="#schedule">جدول الأسبوع</a>
+        <a href="#articles">المجلة</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="btn btn-ghost sm auth-open-btn" id="auth-open-btn" type="button">دخول</button>
+        <div class="account-box" id="account-box" hidden>
+          <span class="account-avatar" id="account-avatar" aria-hidden="true">؟</span>
+          <span class="account-name" id="account-name"></span>
+          <button class="btn btn-ghost sm account-logout" id="logout-btn" type="button" title="تسجيل الخروج">خروج</button>
+        </div>
+        <button class="icon-btn" id="search-jump" aria-label="ابحث في الأنمي" title="ابحث">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+        </button>
+        <button class="icon-btn fav-btn" id="fav-btn" aria-label="قائمتي" title="قائمتي">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.3 7.7 3.6 4.5 7 4.5c2 0 3.6 1 5 2.6 1.4-1.6 3-2.6 5-2.6 3.4 0 5.7 3.2 4.3 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>
+          <span class="fav-count" id="fav-count">0</span>
+        </button>
+        <button class="icon-btn menu-btn" id="menu-btn" aria-label="القائمة" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- ================= TOP LEADERBOARD AD ================= -->
+    <div class="wrap ad-top">
+      <aside class="ad ad-leaderboard" data-ad-slot="top" aria-label="مساحة إعلانية">
+        <span class="ad-label">إعلان</span>
+        <div class="ad-mount"></div>
+      </aside>
+    </div>
+
+    <!-- ================= HERO ================= -->
+    <section class="hero" id="home">
+      <div class="wrap hero-grid">
+        <div class="hero-copy" data-reveal>
+          <span class="eyebrow"><i></i> دليلك لاكتشاف عالم الأنمي</span>
+          <h1>اكتشف أنمياتك القادمة،<br /><span class="grad">قبل الجميع.</span></h1>
+          <p class="lead">
+            مكتبة منظّمة، جدول حلقات أسبوعي، وترشيحات مختارة بعناية — كل ما تحتاجه لتعرف
+            ماذا تشاهد بعد ذلك، ومكان مشاهدته الرسمي.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#discover">
+              استكشف المكتبة
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>
+            </a>
+            <a class="btn btn-ghost" href="#schedule">جدول هذا الأسبوع</a>
+          </div>
+          <ul class="hero-stats">
+            <li><strong id="stat-anime" data-count="2058">0</strong><span>أنمي في المكتبة</span></li>
+            <li><strong data-count="7">0</strong><span>أيام من الجدول</span></li>
+            <li><strong id="stat-genres" data-count="18">0</strong><span>تصنيفًا مختلفًا</span></li>
+          </ul>
+        </div>
+
+        <div class="hero-stage" id="hero-stage" data-reveal>
+          <div class="hero-glow" aria-hidden="true"></div>
+          <div class="hero-slides" id="hero-slides"></div>
+          <div class="hero-dots" id="hero-dots" role="tablist" aria-label="أنميات مميزة"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MARQUEE ================= -->
+    <div class="marquee" aria-hidden="true">
+      <div class="marquee-track" id="marquee-track"></div>
+    </div>
+
+    <!-- ================= LATEST EPISODES (daily sync) ================= -->
+    <section class="section" id="latest">
+      <div class="wrap">
+        <header class="section-head" data-reveal>
+          <div>
+            <span class="kicker">تحديث يومي</span>
+            <h2>أحدث الحلقات</h2>
+            <p>الحلقات التي صدرت مؤخرًا أو ستُعرض قريبًا حسب جدول البث الفعلي — يُحدَّث يوميًا تلقائيًا.</p>
+          </div>
+          <a class="btn btn-ghost sm" href="#schedule">جدول الأسبوع</a>
+        </header>
+        <div class="latest-grid" id="latest-grid" data-reveal></div>
+        <p class="latest-note" id="latest-note"></p>
+      </div>
+    </section>
+
+    <!-- ================= TRENDING ================= -->
+    <section class="section" id="trending">
+      <div class="wrap">
+        <header class="section-head" data-reveal>
+          <div>
+            <span class="kicker">الترند</span>
+            <h2>الأكثر رواجًا الآن</h2>
+            <p>العناوين التي يتحدث عنها الجميع هذا الأسبوع — مرتّبة حسب التفاعل.</p>
+          </div>
+          <div class="row-nav">
+            <button class="round-btn" id="trend-prev" aria-label="السابق">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+            </button>
+            <button class="round-btn" id="trend-next" aria-label="التالي">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+            </button>
+          </div>
+        </header>
+        <div class="trend-row" id="trend-row" data-reveal></div>
+      </div>
+    </section>
+
+    <!-- ================= DISCOVER + IN-FEED AD ================= -->
+    <section class="section section-alt" id="discover">
+      <div class="wrap">
+        <header class="section-head" data-reveal>
+          <div>
+            <span class="kicker">المكتبة</span>
+            <h2>اكتشف حسب المزاج</h2>
+            <p>فلتر بالتصنيف أو ابحث بالاسم — البطاقة المموّلة تظهر بين النتائج.</p>
+          </div>
+        </header>
+
+        <div class="discover-toolbar" data-reveal>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>
+            <input type="search" id="search-main" placeholder="ابحث عن أنمي… (مثال: فرييرن، Naruto، أكشن)" aria-label="ابحث في المكتبة" autocomplete="off" />
+          </div>
+          <div class="discover-controls">
+            <select id="status-filter" class="discover-select" aria-label="تصفية حسب الحالة">
+              <option value="all">كل الحالات</option>
+              <option value="مستمر">مستمر الآن</option>
+              <option value="مكتمل">مكتمل</option>
+              <option value="فيلم">أفلام</option>
+              <option value="قريبًا">قريبًا</option>
+            </select>
+            <select id="sort-select" class="discover-select" aria-label="ترتيب النتائج">
+              <option value="default">الترتيب الافتراضي</option>
+              <option value="rating">الأعلى تقييمًا</option>
+              <option value="newest">الأحدث إصدارًا</option>
+              <option value="title">أبجديًا</option>
+            </select>
+          </div>
+          <div class="chips" id="genre-chips" role="group" aria-label="تصفية حسب التصنيف"></div>
+        </div>
+
+        <p class="result-count" id="result-count" aria-live="polite"></p>
+        <div class="anime-grid" id="grid"></div>
+        <div class="grid-more-wrap">
+          <button type="button" class="btn btn-ghost grid-more" id="grid-more" hidden>عرض المزيد</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= SCHEDULE + RECTANGLE AD ================= -->
+    <section class="section" id="schedule">
+      <div class="wrap">
+        <header class="section-head" data-reveal>
+          <div>
+            <span class="kicker">المواعيد</span>
+            <h2>حلقات هذا الأسبوع</h2>
+            <p>مواعيد الحلقات الجديدة حسب اليوم — التوقيت المحلي تقريبي وقد يتغير.</p>
+          </div>
+        </header>
+
+        <div class="schedule-layout" data-reveal>
+          <div class="schedule-main glass">
+            <div class="day-tabs" id="day-tabs" role="tablist" aria-label="أيام الأسبوع"></div>
+            <div class="schedule-list" id="schedule-list"></div>
+          </div>
+
+          <aside class="ad ad-rect" data-ad-slot="rect" aria-label="مساحة إعلانية">
+            <span class="ad-label">إعلان</span>
+            <div class="ad-mount"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ARTICLES ================= -->
+    <section class="section section-alt" id="articles">
+      <div class="wrap">
+        <header class="section-head" data-reveal>
+          <div>
+            <span class="kicker">المجلة</span>
+            <h2>مقالات ومراجعات مختارة</h2>
+            <p>محتوى أصلي يُبنى عليه الموقع — وهو ما تحتاجه شبكات الإعلانات والـ SEO.</p>
+          </div>
+        </header>
+        <div class="article-grid" id="article-grid" data-reveal></div>
+      </div>
+    </section>
+
+    <!-- ================= CTA / NEWSLETTER ================= -->
+    <section class="section cta-section">
+      <div class="wrap">
+        <div class="cta-band glass" data-reveal>
+          <div class="cta-orb" aria-hidden="true"></div>
+          <span class="kicker">لا تفوّت حلقة</span>
+          <h2>مواعيد الحلقات كل أسبوع في بريدك</h2>
+          <p>رسالة واحدة مختصرة: ما يُعرض، أين تشاهده رسميًا، وما يستحق وقته.</p>
+          <form class="newsletter" id="newsletter" novalidate>
+            <input type="email" id="news-email" placeholder="بريدك الإلكتروني" aria-label="البريد الإلكتروني" required />
+            <button type="submit" class="btn btn-primary">اشترك</button>
+          </form>
+          <small>تجريبي — لن يتم إرسال أي بريد. اربطه بخدمة مثل Buttondown أو Mailchimp.</small>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= FOOTER ================= -->
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-brand">
+        <a class="logo" href="#home" aria-label="أنمي نوفا">
+          <span class="logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" width="38" height="38" fill="none">
+              <rect x="2" y="2" width="44" height="44" rx="14" stroke="url(#lg)" stroke-width="2.5"/>
+              <path d="M14 31 L24 13 L34 31" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="24" cy="33" r="3.4" fill="url(#lg)"/>
+            </svg>
+          </span>
+          <span class="logo-text"><span class="logo-latin">ANINOVA</span><span class="logo-ar">أنمي نوفا</span></span>
+        </a>
+        <p>دليل اكتشاف ومقالات عن الأنمي. لا نستضيف أي حلقات أو ملفات على خوادمنا؛ الحلقات تُعرض عبر سيرفرات خارجية يضيفها فريق الموقع، مع روابط المنصات الرسمية كبديل.</p>
+      </div>
+      <div class="footer-col">
+        <h4>الموقع</h4>
+        <a href="#trending">الأكثر رواجًا</a>
+        <a href="#discover">المكتبة</a>
+        <a href="#schedule">جدول الأسبوع</a>
+        <a href="#articles">المجلة</a>
+      </div>
+      <div class="footer-col">
+        <h4>التصنيفات</h4>
+        <a href="#discover" data-genre-link="أكشن">أكشن</a>
+        <a href="#discover" data-genre-link="فانتازيا">فانتازيا</a>
+        <a href="#discover" data-genre-link="مغامرة">مغامرة</a>
+        <a href="#discover" data-genre-link="دراما">دراما</a>
+      </div>
+      <div class="footer-col">
+        <h4>قانوني</h4>
+        <a href="/privacy">سياسة الخصوصية</a>
+        <a href="/terms">شروط الاستخدام</a>
+        <a href="/about">من نحن</a>
+      </div>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>© <span id="year"></span> أنمي نوفا — جميع الحقوق محفوظة. <button type="button" class="footer-link-btn" data-cookie-reset>إعدادات الإعلانات</button></span>
+      <span>صُنع بـ <em>Lunyx</em></span>
+    </div>
+  </footer>
+
+  <!-- ================= STICKY ANCHOR AD ================= -->
+  <div class="anchor-ad" id="anchor-ad" hidden>
+    <aside class="ad" data-ad-slot="anchor" aria-label="مساحة إعلانية">
+      <span class="ad-label">إعلان</span>
+      <div class="ad-mount"></div>
+    </aside>
+    <button class="anchor-close" id="anchor-close" aria-label="إغلاق الإعلان">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <!-- ================= MODAL ================= -->
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+    <div class="modal-backdrop" data-close-modal></div>
+    <div class="modal-card glass" role="document">
+      <button class="modal-close" data-close-modal aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="modal-content"></div>
+    </div>
+  </div>
+
+  <!-- ================= AUTH MODAL ================= -->
+  <div class="modal auth-modal" id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title" hidden>
+    <div class="modal-backdrop" data-close-auth></div>
+    <div class="modal-card auth-card glass" role="document">
+      <button class="modal-close" data-close-auth aria-label="إغلاق">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div id="auth-content"></div>
+    </div>
+  </div>
+
+  <!-- ================= AD / COOKIE CONSENT BANNER ================= -->
+  <div class="cookie-banner" id="cookie-banner" role="dialog" aria-live="polite" aria-label="إشعار الإعلانات وملفات تعريف الارتباط" hidden>
+    <p>نستخدم ملفات تعريف الارتباط لعرض الإعلانات وقياس أدائها وتحسين تجربتك. فعّل الإعلانات بالموافقة، أو ارفضها وستبقى مساحاتها بلا إعلانات. التفاصيل في <a href="/privacy">سياسة الخصوصية</a>.</p>
+    <div class="cookie-actions">
+      <button type="button" class="btn btn-primary sm" id="cookie-accept">موافق على الإعلانات</button>
+      <button type="button" class="btn btn-ghost sm" id="cookie-decline">رفض</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/data.js"></script>
+  <script src="/sources.js"></script>
+  <script src="/ads-config.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

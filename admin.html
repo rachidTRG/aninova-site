@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>لوحة التحكم — أنمي نوفا | ANINOVA</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <meta name="theme-color" content="#05070f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23070b18'/%3E%3Cpath d='M14 33 L24 13 L34 33' fill='none' stroke='%2300d4ff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='34' r='3.6' fill='%23ff4d8d'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <header class="adm-header">
+    <div class="adm-wrap adm-head-inner">
+      <div>
+        <span class="adm-kicker">ANINOVA · ADMIN</span>
+        <h1>لوحة التحكم</h1>
+      </div>
+      <div class="adm-head-actions">
+        <a class="adm-btn ghost" href="/" target="_blank" rel="noopener">فتح الموقع ↗</a>
+        <button id="adm-logout" class="adm-btn ghost" type="button" hidden>خروج</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="adm-wrap adm-main">
+    <!-- login -->
+    <section id="adm-login" class="adm-card adm-login">
+      <h2>دخول المشرف</h2>
+      <p class="adm-hint">أدخل رمز الإدارة <code>ADMIN_TOKEN</code> الموجود في ملف <code>.env</code>. الرمز يبقى في هذه النافذة فقط ويُنسى عند إغلاق التبويب.</p>
+      <form id="adm-login-form" class="adm-form">
+        <input type="password" id="adm-token" dir="ltr" placeholder="ADMIN_TOKEN" autocomplete="off" required />
+        <button class="adm-btn primary" type="submit">دخول</button>
+      </form>
+      <p class="adm-error" id="adm-login-error" hidden></p>
+    </section>
+
+    <!-- dashboard -->
+    <div id="adm-dash" hidden>
+      <section class="adm-stats" id="adm-stats" aria-label="إحصائيات"></section>
+
+      <div class="adm-grid">
+        <section class="adm-card">
+          <h2>إضافة رابط حلقة</h2>
+          <p class="adm-hint">الرابط يُحفظ في قاعدة البيانات ويظهر في المشغّل مباشرة بعد تحديث صفحة الموقع. أول رابط في القائمة يعمل تلقائيًا، والباقي أزرار سيرفرات.</p>
+          <form id="adm-add-form" class="adm-form">
+            <label>الأنمي
+              <select id="adm-anime" required></select>
+            </label>
+            <div class="adm-row">
+              <label>الحلقة
+                <input id="adm-ep" type="text" dir="ltr" placeholder="1 أو 12 أو s1" required autocomplete="off" />
+              </label>
+              <label>السيرفر
+                <select id="adm-server">
+                  <option value="">اكتشاف تلقائي من الرابط</option>
+                  <option value="mega">MEGA</option>
+                  <option value="4shared">4shared</option>
+                  <option value="gdrive">Google Drive</option>
+                  <option value="streamwish">StreamWish</option>
+                  <option value="filemoon">Filemoon</option>
+                  <option value="doodstream">DoodStream</option>
+                  <option value="mixdrop">MixDrop</option>
+                  <option value="vidhide">VidHide</option>
+                  <option value="voe">VOE</option>
+                  <option value="uqload">UqLoad</option>
+                  <option value="dailymotion">Dailymotion</option>
+                  <option value="vk">VK</option>
+                  <option value="okru">OK.ru</option>
+                  <option value="youtube">YouTube</option>
+                  <option value="mediafire">MediaFire</option>
+                  <option value="direct">تشغيل مباشر (mp4/webm)</option>
+                </select>
+              </label>
+            </div>
+            <label>رابط الحلقة
+              <input id="adm-url" type="url" dir="ltr" placeholder="https://mega.nz/file/..." required autocomplete="off" />
+            </label>
+            <button class="adm-btn primary" type="submit">إضافة الرابط</button>
+            <p class="adm-error" id="adm-add-error" hidden></p>
+          </form>
+        </section>
+
+        <section class="adm-card">
+          <h2>استيراد روابط دفعة واحدة</h2>
+          <p class="adm-hint">الصق JSON بنفس صيغة <code>sources.js</code>. يمكنك أيضًا كتابة الرابط كنص فقط وسيُكتشف السيرفر تلقائيًا.</p>
+          <form id="adm-import-form" class="adm-form">
+            <textarea id="adm-import" rows="9" dir="ltr" spellcheck="false" placeholder='{"slayer":{"1":[{"server":"mega","url":"https://mega.nz/file/..."}],"2":["https://www.4shared.com/video/..."]}}' required></textarea>
+            <label class="adm-check"><input type="checkbox" id="adm-replace" /> استبدال كل روابط الأنميات المذكورة (حذف روابطها القديمة)</label>
+            <button class="adm-btn primary" type="submit">استيراد</button>
+            <p class="adm-error" id="adm-import-error" hidden></p>
+          </form>
+        </section>
+
+        <section class="adm-card">
+          <h2>استيراد سريع — رابط في كل سطر (4shared / MEGA / …)</h2>
+          <p class="adm-hint">الأسهل: الصق الروابط سطرًا لكل حلقة بالصيغة <code dir="ltr">anime_id | الحلقة | الرابط</code> (ويمكن إضافة اسم السيرفر في خانة رابعة اختياريًا). السيرفر يُكتشف تلقائيًا من الرابط. خاص بـ 4shared: الصق رابط الملف العادي، أو رابط التضمين <code dir="ltr">/web/embed/file/…</code>، أو كود <code dir="ltr">&lt;iframe&gt;</code> كامل — الكل يتحوّل تلقائيًا لمشغّل 4shared داخل الموقع (والروابط غير القابلة للتشغيل تظهر بزر «فتح على 4shared»).</p>
+          <form id="adm-bulk-form" class="adm-form">
+            <textarea id="adm-bulk" rows="8" dir="ltr" spellcheck="false" placeholder="slayer | 1 | https://www.4shared.com/video/AbCdEfGh/Episode_01.html&#10;slayer | 2 | https://www.4shared.com/web/embed/file/AbCdEfGh/&#10;a21459 | 1 | https://mega.nz/file/xxxxxxxx#yyyyyyyy"></textarea>
+            <label class="adm-file">أو حمّل ملفًا نصيًا (.txt) فيه سطر لكل حلقة:
+              <input type="file" id="adm-bulk-file" accept=".txt,.csv,text/plain" />
+            </label>
+            <label class="adm-check"><input type="checkbox" id="adm-bulk-replace" /> استبدال روابط الأنميات المذكورة (حذف القديم قبل الإضافة)</label>
+            <button class="adm-btn primary" type="submit">استيراد الأسطر</button>
+            <p class="adm-error" id="adm-bulk-error" hidden></p>
+          </form>
+        </section>
+      </div>
+
+      <div class="adm-grid">
+        <section class="adm-card">
+          <h2>روابط الحلقات <span class="adm-count" id="adm-src-count"></span></h2>
+          <div class="adm-tools">
+            <input id="adm-filter" type="search" placeholder="فلترة بالأنمي أو الحلقة أو الرابط..." autocomplete="off" />
+            <button class="adm-btn ghost" id="adm-refresh" type="button">تحديث</button>
+          </div>
+          <div id="adm-src-list" class="adm-src-list"></div>
+          <div class="adm-clear">
+            <select id="adm-clear-anime" aria-label="اختر أنميًا"></select>
+            <input id="adm-clear-ep" type="text" dir="ltr" placeholder="حلقة (فارغ = كل الحلقات)" autocomplete="off" />
+            <button class="adm-btn danger" id="adm-clear-btn" type="button">حذف الروابط</button>
+          </div>
+          <p class="adm-hint">اترك خانة الحلقة فارغة لحذف كل روابط الأنمي المختار.</p>
+        </section>
+
+        <section class="adm-card">
+          <h2>SEO والنشر على محركات البحث</h2>
+          <p class="adm-hint">بعد نشر الموقع على دومين حقيقي بـ HTTPS وضبط <code>APP_URL</code>، أضف الموقع في Google Search Console وأرسل خريطة الموقع، وفعّل IndexNow لمحركات Bing/Yandex.</p>
+          <ul id="adm-seo-links" class="adm-links"></ul>
+
+          <h3>إشعار IndexNow (Bing / Yandex / Seznam)</h3>
+          <p class="adm-hint" id="adm-indexnow-hint"></p>
+          <button class="adm-btn primary" id="adm-indexnow" type="button">إرسال كل الروابط إلى IndexNow</button>
+          <p class="adm-hint" id="adm-indexnow-result"></p>
+
+          <h3>الإعلانات والربح</h3>
+          <p class="adm-hint" id="adm-ads-hint"></p>
+          <p class="adm-hint">الأسهل والأكثر استخدامًا لمواقع الأنمي: <strong>Adsterra</strong> — سجّل في adsterra.com وأضف دومينك، ثم الصق سكربت Social Bar/Popunder في <code>global</code> أو مفاتيح البانرات في <code>adsterra.banners</code> داخل <code>ads-config.js</code> (أو AdSense / أي شبكة عبر <code>custom</code>). أسطر <code>ADS_TXT</code> الإضافية في <code>.env</code>. ملف <code>/ads.txt</code> يُولَّد تلقائيًا.</p>
+
+          <h3>التحديث اليومي للمكتبة (AniList Sync)</h3>
+          <p class="adm-hint" id="adm-sync-hint"></p>
+          <button class="adm-btn primary" id="adm-sync" type="button">مزامنة الآن</button>
+          <p class="adm-hint" id="adm-sync-result"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div class="adm-toast" id="adm-toast" role="status" aria-live="polite" hidden></div>
+  <script src="/admin.js"></script>
+</body>
+</html>

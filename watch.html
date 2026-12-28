@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مشاهدة الحلقة | أنمي نوفا — ANINOVA</title>
+  <meta name="description" content="صفحة مشاهدة حلقة على أنمي نوفا عبر سيرفرات متعددة." />
+  <meta name="theme-color" content="#05070f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23070b18'/%3E%3Cpath d='M14 33 L24 13 L34 33' fill='none' stroke='%2300d4ff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='34' r='3.6' fill='%23ff4d8d'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <!--SEO-->
+  <style>
+    /* ---- watch page layout (uses styles.css tokens) ---- */
+    .site-header { position: sticky; top: 0; z-index: 40; }
+    #watch-main { padding-top: 28px; padding-bottom: 64px; }
+    .crumbs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .86rem; color: var(--dim); margin-bottom: 16px; }
+    .crumbs a { color: var(--muted); }
+    .crumbs a:hover { color: var(--c2); }
+    .crumbs .sep { opacity: .5; }
+    .watch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
+    .watch-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius);
+      overflow: hidden; background: #04060d; border: 1px solid var(--line-2);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .55); display: grid; place-items: center;
+    }
+    .watch-stage video, .watch-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+    .watch-stage video { object-fit: contain; }
+    .watch-state { text-align: center; color: var(--muted); padding: 24px; max-width: 520px; }
+    .watch-state strong { color: var(--txt); display: block; font-size: 1.05rem; margin-bottom: 6px; }
+    .watch-state .btn { margin-top: 14px; }
+    .watch-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+    .watch-title { font-size: clamp(1.05rem, 2.4vw, 1.4rem); font-weight: 800; line-height: 1.45; }
+    .watch-sub { color: var(--muted); font-size: .88rem; margin-top: 2px; }
+    .watch-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+    .watch-servers { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .srv-btn {
+      display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px;
+      background: var(--panel-2); border: 1px solid var(--line); cursor: pointer;
+      font-size: .86rem; font-weight: 700; color: var(--muted); transition: .2s var(--ease);
+    }
+    .srv-btn:hover { color: var(--txt); border-color: var(--line-2); transform: translateY(-1px); }
+    .srv-btn.is-active { color: #fff; background: linear-gradient(120deg, rgba(124, 92, 255, .85), rgba(0, 212, 255, .7)); border-color: transparent; }
+    .srv-btn .kind { font-size: .7rem; opacity: .8; font-weight: 600; }
+    .srv-btn.is-official { border-style: dashed; }
+    .watch-nav { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+    .watch-nav a, .watch-nav span {
+      display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 12px;
+      background: var(--panel); border: 1px solid var(--line); font-size: .86rem; font-weight: 700; color: var(--muted);
+    }
+    .watch-nav a:hover { color: var(--txt); border-color: var(--c2); }
+    .watch-nav span { opacity: .45; }
+    .watch-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+    .watch-side { display: grid; gap: 16px; position: sticky; top: 92px; }
+    .side-card { display: flex; gap: 12px; align-items: center; }
+    .side-card img { width: 74px; height: 104px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line-2); }
+    .side-card .side-title { font-weight: 800; font-size: .95rem; line-height: 1.5; }
+    .side-card .side-meta { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+    .side-links { display: grid; gap: 8px; }
+    .side-links a {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 13px;
+      border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); font-size: .85rem; font-weight: 700;
+    }
+    .side-links a:hover { border-color: var(--c2); }
+    .watch-section-title { font-size: 1.05rem; font-weight: 800; margin: 30px 0 14px; display: flex; align-items: center; gap: 8px; }
+    .watch-section-title .count { color: var(--c2); font-size: .85rem; font-weight: 700; }
+    /* comments (shared look with the modal comments) */
+    .comments-list { display: grid; gap: 12px; }
+    .comment { display: flex; gap: 10px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
+    .comment .avatar { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .82rem; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); }
+    .comment .c-name { font-weight: 800; font-size: .88rem; }
+    .comment .c-date { color: var(--dim); font-size: .74rem; margin-inline-start: 8px; font-weight: 600; }
+    .comment .c-body { color: var(--txt); font-size: .92rem; white-space: pre-wrap; word-break: break-word; margin-top: 3px; }
+    .comments-state { color: var(--muted); font-size: .9rem; padding: 14px; background: var(--panel); border: 1px dashed var(--line-2); border-radius: 14px; }
+    .comment-cta { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+    .comment-cta p { color: var(--muted); font-size: .88rem; }
+    .comment-form { display: flex; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+    .comment-form .avatar { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: .82rem; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); }
+    .comment-form-main { flex: 1; display: grid; gap: 8px; }
+    .comment-form textarea {
+      width: 100%; resize: vertical; min-height: 74px; padding: 10px 12px; border-radius: 12px;
+      background: rgba(4, 7, 15, .75); border: 1px solid var(--line); color: var(--txt); font-family: inherit; font-size: .92rem;
+    }
+    .comment-form textarea:focus { outline: none; border-color: var(--c2); }
+    .comment-form-foot { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+    .comment-hint { color: var(--dim); font-size: .76rem; }
+    .comment-error { color: var(--c3); font-size: .8rem; font-weight: 700; }
+    .not-found { text-align: center; padding: 70px 20px; }
+    .not-found h1 { font-size: 1.5rem; margin-bottom: 10px; }
+    .not-found p { color: var(--muted); margin-bottom: 18px; }
+    @media (max-width: 1000px) {
+      .watch-grid { grid-template-columns: minmax(0, 1fr); }
+      .watch-side { position: static; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      #watch-main { padding-top: 18px; }
+      .watch-head { flex-direction: column; }
+      .watch-tools { width: 100%; }
+      .watch-tools .btn { flex: 1; justify-content: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- ================= HEADER ================= -->
+  <header class="site-header" id="site-header">
+    <div class="wrap header-inner">
+      <a class="logo" href="/" aria-label="أنمي نوفا — الرئيسية">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="42" height="42" fill="none">
+            <defs>
+              <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7c5cff"/><stop offset=".55" stop-color="#00d4ff"/><stop offset="1" stop-color="#ff4d8d"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="44" height="44" rx="14" stroke="url(#lg)" stroke-width="2.5"/>
+            <path d="M14 31 L24 13 L34 31" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="24" cy="33" r="3.4" fill="url(#lg)"/>
+          </svg>
+        </span>
+        <span class="logo-text">
+          <span class="logo-latin">ANINOVA</span>
+          <span class="logo-ar">أنمي نوفا</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" id="main-nav" aria-label="التنقل">
+        <a href="/">الرئيسية</a>
+        <a href="/#latest">أحدث الحلقات</a>
+        <a href="/#trending">الأكثر رواجًا</a>
+        <a href="/#discover">اكتشف</a>
+        <a href="/#schedule">جدول الأسبوع</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-ghost sm" href="/">العودة للموقع</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="watch-main" class="wrap">
+    <nav class="crumbs" id="crumbs" aria-label="مسار التنقل">
+      <a href="/">الرئيسية</a><span class="sep">›</span><span id="crumb-anime">…</span>
+    </nav>
+
+    <div id="watch-root">
+      <div class="watch-grid">
+        <div class="watch-main-col">
+          <div class="watch-stage" id="stage">
+            <div class="watch-state"><strong>جارٍ تحميل الحلقة…</strong><span>لحظات ونجهّز لك السيرفرات.</span></div>
+          </div>
+
+          <div class="watch-head">
+            <div>
+              <h1 class="watch-title" id="watch-title">…</h1>
+              <div class="watch-sub" id="watch-sub"></div>
+            </div>
+            <div class="watch-tools">
+              <button type="button" class="btn btn-ghost sm" id="copy-link">نسخ رابط الحلقة</button>
+              <a class="btn btn-ghost sm" id="open-anime" href="/">صفحة الأنمي</a>
+            </div>
+          </div>
+
+          <div class="watch-servers" id="watch-servers" role="tablist" aria-label="سيرفرات المشاهدة"></div>
+          <div class="watch-nav" id="watch-nav"></div>
+        </div>
+
+        <aside class="watch-side">
+          <div class="watch-panel side-card" id="side-card" hidden>
+            <img id="side-poster" alt="" />
+            <div>
+              <div class="side-title" id="side-title"></div>
+              <div class="side-meta" id="side-meta"></div>
+            </div>
+          </div>
+
+          <div class="watch-panel" id="side-official" hidden>
+            <h2 class="watch-section-title" style="margin-top:0">مشاهدة رسمية</h2>
+            <div class="side-links" id="side-links"></div>
+          </div>
+
+          <aside class="ad ad-rect" data-ad-slot="player" aria-label="مساحة إعلانية" style="min-height:250px">
+            <span class="ad-label">إعلان</span>
+            <div class="ad-mount"></div>
+          </aside>
+        </aside>
+      </div>
+
+      <section aria-labelledby="comments-title">
+        <h2 class="watch-section-title" id="comments-title">تعليقات الحلقة <span class="count" id="comments-count"></span></h2>
+        <div id="comment-composer"></div>
+        <div class="comments-list" id="comments-list" style="margin-top:12px">
+          <div class="comments-state">جارٍ تحميل التعليقات…</div>
+        </div>
+      </section>
+    </div>
+
+    <div id="watch-missing" hidden class="not-found">
+      <h1>الحلقة غير موجودة</h1>
+      <p>هذا الرابط لم يعد مطابقًا لأي حلقة في الكتالوج.</p>
+      <a class="btn btn-primary" href="/">العودة إلى الرئيسية</a>
+    </div>
+
+    <!-- crawlable fallback (server-injected): mirrors, official links, prev/next -->
+    <div id="watch-noscript"><!--NOSCRIPT--></div>
+  </main>
+
+  <!-- ================= FOOTER ================= -->
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-col">
+        <h4>أنمي نوفا</h4>
+        <p class="footer-about">دليلك لاكتشاف الأنمي — مشاهدة الحلقات عبر سيرفرات متعددة، جدول أسبوعي، وحساب للتعليق على الحلقات.</p>
+      </div>
+      <div class="footer-col">
+        <h4>استكشف</h4>
+        <a href="/#latest">أحدث الحلقات</a>
+        <a href="/#trending">الأكثر رواجًا</a>
+        <a href="/#schedule">جدول الأسبوع</a>
+        <a href="/sitemap.xml">خريطة الموقع</a>
+      </div>
+      <div class="footer-col">
+        <h4>قانوني</h4>
+        <a href="/privacy">سياسة الخصوصية</a>
+        <a href="/terms">شروط الاستخدام</a>
+        <a href="/about">من نحن</a>
+      </div>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>© <span id="year"></span> أنمي نوفا — جميع الحقوق محفوظة. <button type="button" class="footer-link-btn" data-cookie-reset>إعدادات الإعلانات</button></span>
+      <span>صُنع بـ <em>Lunyx</em></span>
+    </div>
+  </footer>
+
+  <!-- ================= AD / COOKIE CONSENT BANNER ================= -->
+  <div class="cookie-banner" id="cookie-banner" role="dialog" aria-live="polite" aria-label="إشعار الإعلانات وملفات تعريف الارتباط" hidden>
+    <p>نستخدم ملفات تعريف الارتباط لعرض الإعلانات وقياس أدائها وتحسين تجربتك. فعّل الإعلانات بالموافقة، أو ارفضها وستبقى مساحاتها بلا إعلانات. التفاصيل في <a href="/privacy">سياسة الخصوصية</a>.</p>
+    <div class="cookie-actions">
+      <button type="button" class="btn btn-primary sm" id="cookie-accept">موافق على الإعلانات</button>
+      <button type="button" class="btn btn-ghost sm" id="cookie-decline">رفض</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!--PAYLOAD-->
+  <script src="/ads-config.js"></script>
+  <script src="/vendor/hls.min.js"></script>
+  <script src="/player.js" defer></script>
+</body>
+</html>

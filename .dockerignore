@@ -1,0 +1,10 @@
+node_modules
+npm-debug.log*
+*.log
+.git
+.gitignore
+.env
+data
+.sync.lock
+data.js.*.tmp
+tools/fetch-anime-data.ps1

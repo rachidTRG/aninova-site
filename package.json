@@ -1,0 +1,24 @@
+{
+  "name": "aninova",
+  "version": "2.0.0",
+  "private": true,
+  "description": "ANINOVA - anime catalog, multi-server episode player, accounts, comments and ad slots",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "sync": "node tools/sync-daily.js",
+    "catalog": "node tools/fetch-anime-data.js",
+    "seo:check": "node tools/seo-check.js",
+    "test:watch": "node tools/watch-smoke-test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^5.3.0",
+    "hls.js": "^1.7.5",
+    "nodemailer": "^11.4.0"
+  }
+}

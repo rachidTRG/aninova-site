@@ -1,0 +1,48 @@
+# ANINOVA — app + Caddy (automatic free HTTPS via Let's Encrypt)
+#
+# On the server:
+#   1. Point your domain's DNS A record to the server IP.
+#   2. Put SITE_DOMAIN=yourdomain.com in .env (same file as APP_URL=https://yourdomain.com).
+#   3. docker compose up -d --build
+#
+# Persistent data:
+#   ./data            -> SQLite database (users, comments, episode sources)
+#   volume "catalog"  -> data.js auto-updated daily by the built-in sync
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DB_PATH: /app/data/app.db
+      CATALOG_FILE: /app/storage/data.js
+      TRUST_PROXY: "1"
+      COOKIE_SECURE: "1"
+    volumes:
+      - ./data:/app/data
+      - catalog:/app/storage
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN=yourdomain.com in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  catalog:
+  caddy_data:
+  caddy_config:
