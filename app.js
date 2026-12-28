@@ -1214,17 +1214,18 @@ function renderPlayer() {
   const watchLink = $('#player-watch-page');
   if (watchLink) {
     if (ep) {
-      watchLink.href = `/watch/${encodeURIComponent(a.id)}/${encodeURIComponent(ep.key)}`;
+      watchLink.href = watchHref(a.id, ep.key);
       watchLink.hidden = false;
     } else {
       watchLink.hidden = true;
+      watchLink.removeAttribute('href');
     }
   }
   renderServerChips();
   stage.classList.toggle('is-empty', !ep || !currentSources.length);
   if (!ep) {
     if (nowEl) nowEl.textContent = 'اختر حلقة لبدء المشاهدة';
-    if (extEl) extEl.hidden = true;
+    if (extEl) { extEl.hidden = true; extEl.removeAttribute('href'); }
     stage.classList.add('is-empty');
     stage.innerHTML = `<div class="player-empty"><span class="player-empty-icon">${PLAY}</span><strong>اختر حلقة من القائمة</strong><p>ستُشغّل الحلقة هنا عبر السيرفرات المضافة (MEGA، 4shared، Google Drive…).</p></div>`;
     return;
@@ -1234,13 +1235,16 @@ function renderPlayer() {
   if (!currentSources.length) {
     stage.classList.add('is-empty');
     if (nowEl) nowEl.innerHTML = `<strong>${esc(epLabel)}</strong>${ep.title ? ' · ' + esc(ep.title) : ''} — <span>لا توجد سيرفرات بعد</span>`;
-    if (extEl) extEl.hidden = true;
+    if (extEl) { extEl.hidden = true; extEl.removeAttribute('href'); }
     const plats = platformsOf(a);
     stage.innerHTML = `<div class="player-empty">
       <span class="player-empty-icon">${PLAY}</span>
       <strong>سيرفرات ${esc(epLabel)} لم تُضف بعد</strong>
-      <p>أضف روابط هذه الحلقة من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a> أو في ملف <code dir="ltr">sources.js</code> (MEGA، 4shared، Google Drive…) وستُشغّل هنا مباشرة.</p>
-      ${plats.length ? `<div class="player-empty-actions"><span class="server-hint">أو شاهد رسميًا:</span>${plats.slice(0, 3).map(p => `<a class="btn btn-ghost sm" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.site)} ${EXT}</a>`).join('')}</div>` : ''}
+      <p>شاهد ${esc(epLabel)} من صفحة الحلقة عبر السيرفرات المتاحة، أو أضف روابط من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a>.</p>
+      <div class="player-empty-actions">
+        <a class="btn btn-primary sm" href="${watchHref(a.id, ep.key)}">${PLAY}<span>مشاهدة ${esc(epLabel)}</span></a>
+        ${plats.length ? `<span class="server-hint">أو شاهد رسميًا:</span>${plats.slice(0, 3).map(p => `<a class="btn btn-ghost sm" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.site)} ${EXT}</a>`).join('')}` : ''}
+      </div>
     </div>`;
     return;
   }
@@ -1290,6 +1294,11 @@ function playTrailer() {
   if (wrap) wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+/* T7 — real episode URL on the dedicated watch page (no dead placeholder links). */
+function watchHref(slug, key) {
+  return `/watch/${encodeURIComponent(slug)}/${encodeURIComponent(key)}`;
+}
+
 function epRowHTML(ep, i) {
   const a = modalAnime;
   const label = ep.n ? `الحلقة ${ep.n}` : 'حلقة خاصة';
@@ -1298,22 +1307,23 @@ function epRowHTML(ep, i) {
   const meta = srcs.length
     ? `${srcs.length} سيرفر · ${srcs.slice(0, 2).map(s => esc(labelForServer(s.server))).join(' / ')}${srcs.length > 2 ? ' …' : ''}`
     : (ep.n
-        ? (ep.site ? `${esc(ep.site)} · الحلقة ${ep.n}` : `الحلقة ${ep.n} · لا توجد سيرفرات بعد`)
+        ? (ep.site ? `${esc(ep.site)} · الحلقة ${ep.n}` : `الحلقة ${ep.n} · مشاهدة`)
         : (ep.site ? `${esc(ep.site)} · حلقة خاصة` : 'حلقة خاصة'));
   const num = ep.n ? String(ep.n).padStart(2, '0') : '★';
   const thumb = ep.thumb
     ? `<span class="ep-thumb"><img src="${esc(ep.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" /><i>${num}</i></span>`
     : `<span class="ep-thumb no-img"><i>${num}</i></span>`;
   const active = i === selectedEp;
+  const href = a ? watchHref(a.id, ep.key) : '/';
   return `
-    <div class="ep-row${active ? ' active' : ''}" data-play-ep="${i}" tabindex="0" role="button" aria-label="تشغيل ${esc(label)}" aria-pressed="${active}">
+    <a class="ep-row${active ? ' active' : ''}" href="${href}" data-watch-ep="${esc(ep.key)}" aria-label="مشاهدة ${esc(label)} من ${esc(a ? a.title : '')}" title="مشاهدة ${esc(label)}">
       ${thumb}
-      <div class="ep-meta">
+      <span class="ep-meta">
         <strong>${esc(title)}</strong>
         <span>${meta}</span>
-      </div>
-      <button type="button" class="ep-play" data-play-ep="${i}" aria-label="تشغيل ${esc(label)}" title="تشغيل ${esc(label)}">${PLAY}</button>
-    </div>`;
+      </span>
+      <span class="ep-play" aria-hidden="true">${PLAY}</span>
+    </a>`;
 }
 
 function renderEpList() {
@@ -1344,9 +1354,7 @@ function selectEpisode(i, opts = {}) {
   playerServerIdx = 0;
   currentComments = [];
   $$('.ep-row', modalContentEl).forEach((row, idx) => {
-    const on = idx === i;
-    row.classList.toggle('active', on);
-    row.setAttribute('aria-pressed', String(on));
+    row.classList.toggle('active', idx === i);
   });
   renderPlayer();
   loadComments(a.id, ep.key);
@@ -1446,8 +1454,7 @@ function renderComposer() {
 }
 
 modalContentEl.addEventListener('click', e => {
-  const play = e.target.closest('[data-play-ep]');
-  if (play) { selectEpisode(+play.dataset.playEp); return; }
+  /* T7 — episode rows are real <a href="/watch/:slug/:n"> links; let the browser navigate. */
   const srvBtn = e.target.closest('[data-play-server]');
   if (srvBtn) { playerServerIdx = +srvBtn.dataset.playServer; renderPlayer(); return; }
   if (e.target.closest('[data-trailer-play]')) { playTrailer(); return; }
@@ -1519,6 +1526,10 @@ function openModal(id, opts = {}) {
     for (let i = 0; i < list.length; i++) { if (sourcesFor(a, list[i].key).length) { initial = i; break; } }
   }
   epShown = Math.min(Math.max(EP_PAGE, initial + 1), Math.max(1, list.length));
+  /* T7 — "شاهد الآن" -> episode 1 on the dedicated watch page, and the initial episode URL. */
+  const ep1 = list.find(e => e.key === '1') || list[0] || null;
+  const watchNowHref = ep1 ? watchHref(a.id, ep1.key) : '';
+  const initialEp = initial >= 0 ? list[initial] : null;
   const plats = platformsOf(a);
   modalContentEl.innerHTML = `
     <div class="modal-grid">
@@ -1538,7 +1549,8 @@ function openModal(id, opts = {}) {
         <div class="modal-sub">التصنيفات</div>
         <div class="modal-chips">${a.genres.map(g => `<span class="tag">${g}</span>`).join('')}</div>
         <div class="modal-actions">
-          <button class="btn ${fav ? 'btn-primary' : 'btn-ghost'} sm fav-toggle" data-fav="${a.id}" type="button"><span class="fav-label">${fav ? 'في قائمتي ✓' : 'أضف إلى قائمتي'}</span></button>
+          ${watchNowHref ? `<a class="btn btn-primary sm watch-now" href="${watchNowHref}">${PLAY}<span>شاهد الآن</span></a>` : ''}
+          <button class="btn ${fav ? 'btn-ghost' : 'btn-primary'} sm fav-toggle" data-fav="${a.id}" type="button"><span class="fav-label">${fav ? 'في قائمتي ✓' : 'أضف إلى قائمتي'}</span></button>
         </div>
         <p class="modal-note">الصور والبيانات من AniList. شاهد الحلقات عبر السيرفرات المضافة من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a> أو ملف <code dir="ltr">sources.js</code>، مع روابط رسمية للبدائل.</p>
       </div>
@@ -1551,8 +1563,8 @@ function openModal(id, opts = {}) {
           <div class="player-now" id="player-now">اختر حلقة لبدء المشاهدة</div>
           <div class="player-tools">
             <button type="button" class="btn btn-ghost sm" data-trailer-play ${inf.trailer ? '' : 'hidden'}>الإعلان الرسمي</button>
-            <a class="btn btn-ghost sm" id="player-ext" href="#" target="_blank" rel="noopener noreferrer" hidden></a>
-            <a class="btn btn-ghost sm" id="player-watch-page" href="#">صفحة الحلقة</a>
+            <a class="btn btn-ghost sm" id="player-ext" target="_blank" rel="noopener noreferrer" hidden></a>
+            <a class="btn btn-ghost sm" id="player-watch-page" ${initialEp ? `href="${watchHref(a.id, initialEp.key)}"` : 'hidden'}>صفحة الحلقة</a>
           </div>
         </div>
       </div>
@@ -1649,12 +1661,6 @@ document.addEventListener('keydown', e => {
   }
   if (e.key === 'Enter' || e.key === ' ') {
     const t = e.target;
-    if (t && t.matches && t.matches('.ep-row')) {
-      if (e.target.closest('.ep-play') || e.target.closest('button')) return;
-      e.preventDefault();
-      selectEpisode(+t.dataset.playEp);
-      return;
-    }
     if (t && t.matches && t.matches('[data-open], [data-article]')) {
       if (t.matches('.anime-card') && e.target.closest('[data-fav]')) return;
       e.preventDefault();
