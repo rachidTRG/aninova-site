@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مشاهدة الحلقة | أنمي نوفا — ANINOVA</title>
+  <meta name="description" content="صفحة مشاهدة حلقة على أنمي نوفا عبر سيرفرات متعددة." />
+  <meta name="theme-color" content="#05070f" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='14' fill='%23070b18'/%3E%3Cpath d='M14 33 L24 13 L34 33' fill='none' stroke='%2300d4ff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='34' r='3.6' fill='%23ff4d8d'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+  <!--SEO-->
+  <style>
+    /* ---- watch page layout (uses styles.css tokens) ---- */
+    .site-header { position: sticky; top: 0; z-index: 40; background: rgba(5, 8, 18, .82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+    #watch-main { padding-top: 26px; padding-bottom: 56px; }
+    .crumbs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .86rem; color: var(--dim); margin-bottom: 16px; min-width: 0; }
+    .crumbs a { color: var(--muted); }
+    .crumbs a:hover { color: var(--c2); }
+    .crumbs .sep { opacity: .5; }
+    .watch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
+    .watch-main-col { min-width: 0; }
+    .watch-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius);
+      overflow: hidden; background: #03050b; border: 1px solid var(--line-2);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+    }
+    .watch-stage video, .watch-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+    .watch-stage video { object-fit: contain; }
+    .watch-stage [hidden] { display: none !important; }
+    .watch-state {
+      position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; color: var(--muted); padding: 20px; gap: 6px; background: radial-gradient(circle at 50% 40%, rgba(124, 92, 255, .16), transparent 62%), #04060d;
+    }
+    .watch-state strong { color: var(--txt); font-size: 1rem; }
+    .watch-state span { font-size: .86rem; max-width: 46ch; }
+    .watch-state[hidden] { display: none; }
+    .watch-attrib {
+      margin-top: 12px; padding: 9px 14px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line);
+      color: var(--muted); font-size: .8rem; line-height: 1.8;
+    }
+    .watch-attrib a { color: var(--c2); font-weight: 700; }
+    .watch-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-top: 14px; flex-wrap: wrap; }
+    .watch-head > div:first-child { min-width: 0; }
+    .watch-title { font-size: clamp(1.05rem, 2.4vw, 1.4rem); font-weight: 800; line-height: 1.5; overflow-wrap: anywhere; }
+    .watch-sub { color: var(--muted); font-size: .86rem; margin-top: 2px; }
+    .watch-tools { display: flex; gap: 8px; flex-wrap: wrap; max-width: 100%; }
+    .watch-servers { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .srv-btn {
+      display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px;
+      background: var(--panel-2); border: 1px solid var(--line); cursor: pointer;
+      font-size: .86rem; font-weight: 700; color: var(--muted); transition: .2s var(--ease); max-width: 100%;
+    }
+    .srv-btn:hover { color: var(--txt); border-color: var(--line-2); transform: translateY(-1px); }
+    .srv-btn.is-active { color: #fff; background: linear-gradient(120deg, rgba(124, 92, 255, .85), rgba(0, 212, 255, .7)); border-color: transparent; }
+    .srv-btn .badge { font-size: .68rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .14); color: inherit; opacity: .92; }
+    .srv-btn .badge.audio { direction: ltr; }
+    .watch-nav { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+    .watch-nav a, .watch-nav span {
+      display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 12px;
+      background: var(--panel); border: 1px solid var(--line); font-size: .86rem; font-weight: 700; color: var(--muted);
+    }
+    .watch-nav a:hover { color: var(--txt); border-color: var(--c2); }
+    .watch-nav span.is-off { opacity: .5; }
+    .watch-side { display: grid; gap: 16px; position: sticky; top: 92px; min-width: 0; }
+    .watch-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
+    .side-card { display: flex; gap: 12px; align-items: center; }
+    .side-card img { width: 74px; height: 104px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line-2); background: #0a0f1f; flex: 0 0 auto; }
+    .side-card .side-title { font-weight: 800; font-size: .95rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .side-card .side-meta { color: var(--muted); font-size: .8rem; margin-top: 4px; }
+    .watch-section-title { font-size: 1rem; font-weight: 800; margin: 0 0 10px; }
+    .watch-about { color: var(--muted); font-size: .85rem; line-height: 1.9; }
+    .watch-about + .watch-about { margin-top: 8px; }
+    @media (max-width: 1000px) {
+      .watch-grid { grid-template-columns: minmax(0, 1fr); }
+      .watch-side { position: static; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      #watch-main { padding-top: 16px; }
+      .wrap { padding-inline: 14px; }
+      .watch-head { flex-direction: column; }
+      .watch-tools { width: 100%; }
+      .watch-tools .btn { flex: 1 1 auto; justify-content: center; }
+      .watch-panel { padding: 14px; }
+      .srv-btn { padding: 8px 12px; font-size: .8rem; }
+    }
+    @media (max-width: 400px) {
+      .header-inner { gap: 10px; }
+      .main-nav { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- ================= HEADER ================= -->
+  <header class="site-header" id="site-header">
+    <div class="wrap header-inner">
+      <a class="logo" href="/" aria-label="أنمي نوفا — الرئيسية">
+        <span class="logo-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" width="42" height="42" fill="none">
+            <defs>
+              <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7c5cff"/><stop offset=".55" stop-color="#00d4ff"/><stop offset="1" stop-color="#ff4d8d"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="44" height="44" rx="14" stroke="url(#lg)" stroke-width="2.5"/>
+            <path d="M14 31 L24 13 L34 31" stroke="url(#lg)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="24" cy="33" r="3.4" fill="url(#lg)"/>
+          </svg>
+        </span>
+        <span class="logo-text">
+          <span class="logo-latin">ANINOVA</span>
+          <span class="logo-ar">أنمي نوفا</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" id="main-nav" aria-label="التنقل">
+        <a href="/">الرئيسية</a>
+        <a href="/#latest">أحدث الحلقات</a>
+        <a href="/#trending">الأكثر رواجًا</a>
+        <a href="/#discover">اكتشف</a>
+        <a href="/#schedule">جدول الأسبوع</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-ghost sm" href="/">العودة للموقع</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="watch-main" class="wrap">
+    <nav class="crumbs" id="crumbs" aria-label="مسار التنقل"><!--CRUMBS--></nav>
+
+    <div class="watch-grid">
+      <div class="watch-main-col">
+        <div class="watch-stage" id="stage">
+          <video id="video" controls playsinline preload="metadata" hidden></video>
+          <iframe id="frame" title="مشغل الفيديو" allowfullscreen allow="autoplay; fullscreen; encrypted-media" referrerpolicy="origin" hidden></iframe>
+          <div class="watch-state" id="watch-state" role="status" aria-live="polite">
+            <strong>جارٍ تجهيز المشغّل…</strong><span>لحظات ونجهّز لك السيرفرات.</span>
+          </div>
+        </div>
+
+        <div class="watch-attrib" id="attribution">
+          المصادر من مواقع خارجية، الموقع لا يستضيف ملفات. <a href="/dmca">سياسة حقوق النشر (DMCA)</a>
+        </div>
+
+        <div class="watch-head">
+          <div>
+            <h1 class="watch-title" id="watch-title"><!--H1--></h1>
+            <div class="watch-sub" id="watch-sub"><!--SUB--></div>
+          </div>
+          <div class="watch-tools">
+            <a class="btn btn-ghost sm" id="fallback" href="#" target="_blank" rel="nofollow noopener">فتح في نافذة جديدة</a>
+          </div>
+        </div>
+
+        <div class="watch-servers" id="sources" role="tablist" aria-label="سيرفرات المشاهدة"></div>
+        <nav class="watch-nav" id="watch-nav" aria-label="التنقل بين الحلقات"><!--NAV--></nav>
+      </div>
+
+      <aside class="watch-side">
+        <div class="watch-panel side-card" id="side-card">
+          <img id="side-poster" alt="" referrerpolicy="no-referrer" />
+          <div>
+            <div class="side-title" id="side-title">…</div>
+            <div class="side-meta" id="side-meta"></div>
+          </div>
+        </div>
+
+        <div class="watch-panel">
+          <h2 class="watch-section-title">عن الحلقة</h2>
+          <p class="watch-about">شاهد الحلقة مترجمة عبر السيرفرات المتاحة. إن لم يعمل أحد السيرفرات جرّب سيرفرًا آخر أو استخدم زر «فتح في نافذة جديدة».</p>
+          <p class="watch-about">المصادر من مواقع خارجية، الموقع لا يستضيف ملفات.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ================= FOOTER ================= -->
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div class="footer-col">
+        <h4>أنمي نوفا</h4>
+        <p class="footer-about">دليلك لاكتشاف الأنمي — مشاهدة الحلقات عبر سيرفرات متعددة، جدول أسبوعي، وتصفح سريع.</p>
+      </div>
+      <div class="footer-col">
+        <h4>استكشف</h4>
+        <a href="/">الرئيسية</a>
+        <a href="/#latest">أحدث الحلقات</a>
+        <a href="/#schedule">جدول الأسبوع</a>
+        <a href="/sitemap.xml">خريطة الموقع</a>
+      </div>
+      <div class="footer-col">
+        <h4>قانوني</h4>
+        <a href="/privacy">سياسة الخصوصية</a>
+        <a href="/terms">شروط الاستخدام</a>
+        <a href="/dmca">حقوق النشر (DMCA)</a>
+        <a href="/about">من نحن</a>
+      </div>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>© <span id="year"></span> أنمي نوفا — جميع الحقوق محفوظة.</span>
+      <span>المصادر من مواقع خارجية، الموقع لا يستضيف ملفات.</span>
+    </div>
+  </footer>
+
+  <!--PAYLOAD-->
+  <script src="/vendor/hls.min.js"></script>
+  <script src="/public/js/player.js" defer></script>
+  <script>try { var y = document.getElementById('year'); if (y) y.textContent = new Date().getFullYear(); } catch (e) {}</script>
+</body>
+</html>

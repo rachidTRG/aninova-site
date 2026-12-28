@@ -1,299 +1,224 @@
-/* ANINOVA — standalone episode pages: /watch/<id>/<ep> (SSR meta + JSON-LD) and
-   GET /api/watch/<id>/<ep> (anime + episode + prioritized mirrors).
-   Mirrors come from the admin panel (SQLite) first, then the optional sources.js file;
-   when a chapter has no mirrors yet, official catalogue links are offered as fallback. */
+/* ANINOVA — episode watch pipeline (streaming DB: data/aninova.db).
+   GET /api/watch/:slug/:number  -> { anime, episode, prev, next, sources }
+   GET /watch/:slug/:number      -> RTL Arabic watch page (public/watch.html + public/js/player.js)
+   Source tiers, in player order:
+     1. mirrors      provider mega / fshare4, priority 10 (admin panel)
+     2. hianime live provider hianime, priority 5, url stored as 'hianime:<episodeId>', m3u8 resolved per request
+     3. witanime     provider witanime, priority 5, server srv1 first
+   Dedupe key: (provider, server). Everything degrades: a tier that is down is skipped, never a blank page. */
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-const { db } = require('./db');
-const { loadCatalog } = require('./catalog');
-const { normalizeSafe, labelFor } = require('./providers');
+const { getDb, ROOT } = require('../lib/db.mjs');
+const { PROVIDER_LABEL, buildEmbed } = require('../lib/providers.mjs');
 
-const ROOT = path.resolve(__dirname, '..');
-const SLUG_RE = /^[a-z0-9_-]{1,40}$/i;
-const EP_RE = /^(?:\d{1,6}|s\d{1,4})$/;
+const SLUG_RE = /^[a-z0-9_-]{1,80}$/i;
+const NUM_RE = /^\d{1,5}$/;
 
-function appUrl() {
-  return String(process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
-}
+let hianime = null;
+try { hianime = require('../lib/hianime.mjs'); } catch (e) { hianime = null; }
+
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function epLabel(key) {
-  const m = /^s(\d+)$/i.exec(key);
-  return m ? `حلقة خاصة ${m[1]}` : `الحلقة ${key}`;
+function appUrl() {
+  return String(process.env.APP_URL || `http://localhost:${process.env.PORT || 3000}`).replace(/\/+$/, '');
 }
-function referrerFor(url) {
-  const forced = String(process.env.STREAM_DEFAULT_REFERER || '').trim();
-  if (forced) return forced;
-  try { return new URL(url).origin; } catch (e) { return appUrl(); }
+function epTitle(ep) {
+  const t = ep && ep.title ? String(ep.title).trim() : '';
+  return t || `الحلقة ${ep.number}`;
 }
-
-/* ------------------------- episode list (server twin of app.js episodesOf) ------------------------- */
-function episodesOf(catalog, id) {
-  const a = catalog.anime[id] || {};
-  const total = Number(a.episodesTotal) || 0;
-  const byN = new Map();
-  const specials = [];
-  for (const e of Array.isArray(a.streamEps) ? a.streamEps : []) {
-    if (!e || typeof e !== 'object') continue;
-    const n = Number(e.n) || 0;
-    if (n > 0) { if (!byN.has(n)) byN.set(n, e); }
-    else specials.push(e);
-  }
-  let maxN = total;
-  byN.forEach((_, n) => { if (n > maxN) maxN = n; });
-  for (const row of Array.isArray(catalog.schedule) ? catalog.schedule : []) {
-    if (Array.isArray(row) && row[0] === id) {
-      const n = Number(row[1]) || 0;
-      if (n > maxN) maxN = n;
-    }
-  }
-  const list = [];
-  specials.forEach((e, i) => list.push({
-    n: 0, key: `s${i + 1}`,
-    title: String(e.title || `حلقة خاصة ${i + 1}`).replace(/^Special\s+(\d+)$/i, 'حلقة خاصة $1'),
-    thumb: String(e.thumb || ''), url: String(e.url || ''), site: String(e.site || '')
-  }));
-  for (let n = 1; n <= maxN; n++) {
-    const s = byN.get(n);
-    list.push({
-      n, key: String(n),
-      title: s ? String(s.title || '') : '',
-      thumb: s ? String(s.thumb || '') : '',
-      url: s ? String(s.url || '') : '',
-      site: s ? String(s.site || '') : ''
-    });
-  }
-  return list;
+function srvNum(server) {
+  const m = /^srv(\d+)$/i.exec(String(server || ''));
+  return m ? Number(m[1]) : 1000;
 }
 
-/* ------------------------- optional sources.js fallback (owner content, never from a request) ------------------------- */
-let fileCache = { mtimeMs: -1, size: -1, map: null };
-function fileSourceMap() {
-  const file = path.join(ROOT, 'sources.js');
-  let stat = null;
-  try { stat = fs.statSync(file); } catch (e) { fileCache = { mtimeMs: -1, size: -1, map: {} }; return fileCache.map; }
-  if (fileCache.map && fileCache.mtimeMs === stat.mtimeMs && fileCache.size === stat.size) return fileCache.map;
-  let map = {};
-  try {
-    const sandbox = { window: {} };
-    vm.runInNewContext(fs.readFileSync(file, 'utf8'), sandbox, { timeout: 1000 });
-    const raw = sandbox.window.ANINOVA_SOURCES;
-    map = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  } catch (err) {
-    console.error('[watch] could not read sources.js:', err.message);
-    map = {};
-  }
-  fileCache = { mtimeMs: stat.mtimeMs, size: stat.size, map };
-  return map;
-}
-
-/* ------------------------- mirror collection (admin DB first, then sources.js) ------------------------- */
-function collectSources(id, epKey) {
-  const out = [];
-  const seen = new Set();
-  const push = (source, extra) => {
-    if (!source || !source.url || seen.has(source.url)) return;
-    seen.add(source.url);
-    out.push({ ...source, ...(extra || {}) });
+/* ------------------------- source resolution ------------------------- */
+function storedSource(r) {
+  const base = {
+    id: r.id,
+    provider: r.provider,
+    kind: r.kind,
+    server: r.server || r.provider,
+    label: PROVIDER_LABEL[r.provider] || r.provider,
+    quality: r.quality || null,
+    audio: r.audio || 'sub',
+    priority: Number(r.priority) || 5,
+    url: r.url
   };
+  if (r.provider === 'mega' || r.provider === 'fshare4') {
+    let src = '';
+    try { src = buildEmbed({ provider: r.provider, file_id: r.file_id, file_key: r.file_key }); } catch (e) { return null; }
+    return { ...base, kind: 'iframe', server: r.provider, src };
+  }
+  if (r.provider === 'witanime') {
+    if (!/^https?:\/\//i.test(String(r.url || ''))) return null;
+    return { ...base, kind: 'iframe', src: r.url };
+  }
+  return null; /* hianime rows are expanded live below, never served from the stored placeholder */
+}
 
-  let rows = [];
-  try {
-    rows = db.prepare('SELECT id, server, url FROM sources WHERE anime_id = ? AND ep_key = ? ORDER BY id ASC').all(id, epKey);
-  } catch (e) { rows = []; }
-  for (const row of rows) {
-    const p = normalizeSafe(row.url, row.server || '');
-    if (!p) continue;
-    push({
-      id: row.id,
-      server: p.server === 'custom' && row.server ? String(row.server) : p.server,
-      label: p.server === 'custom' && row.server ? labelFor(row.server) : p.label,
-      url: p.url,
-      embedUrl: p.embedUrl || '',
-      kind: p.kind,
-      referrer: referrerFor(p.url),
-      origin: 'admin'
+/* Stored hianime row (url='hianime:<episodeId>') -> live m3u8 URLs, proxied through /api/stream.
+   The resolved m3u8 is returned to the client for this request only and is never persisted. */
+async function resolveHianime(row) {
+  if (!hianime || typeof hianime.sources !== 'function') return [];
+  const episodeId = String(row.file_id || String(row.url || '').replace(/^hianime:/i, '')).trim();
+  if (!episodeId) return [];
+  let streams;
+  try { streams = await hianime.sources(episodeId); }
+  catch (err) { console.warn('[watch] hianime unavailable:', err && err.message ? err.message : err); return []; }
+  const out = [];
+  (Array.isArray(streams) ? streams : []).forEach((s, i) => {
+    const link = s && /^https?:\/\//i.test(String(s.url || '')) ? String(s.url) : '';
+    if (!link) return;
+    const referer = String(s.referer || 'https://hianime.to/');
+    out.push({
+      id: null,
+      provider: 'hianime',
+      kind: 'hls',
+      server: `hls${i + 1}`,
+      label: PROVIDER_LABEL.hianime,
+      quality: s.quality ? String(s.quality) : null,
+      audio: s.audio ? String(s.audio) : 'sub',
+      priority: Number(row.priority) || 5,
+      url: `hianime:${episodeId}`,
+      src: `/api/stream?u=${encodeURIComponent(link)}&ref=${encodeURIComponent(referer)}`,
+      referrer: referer
     });
-  }
-
-  const entry = fileSourceMap()[id];
-  let raw = null;
-  if (Array.isArray(entry)) raw = epKey === '1' ? entry : null;
-  else if (entry && typeof entry === 'object') raw = entry[epKey] || entry[String(epKey)];
-  if (Array.isArray(raw)) {
-    for (const item of raw) {
-      const rawUrl = typeof item === 'string' ? item : item && item.url;
-      if (!rawUrl) continue;
-      const hint = typeof item === 'object' && item ? String(item.server || '') : '';
-      const p = normalizeSafe(rawUrl, hint);
-      if (!p) continue;
-      push({
-        id: null,
-        server: p.server === 'custom' && hint ? hint.toLowerCase() : p.server,
-        label: p.server === 'custom' && hint ? labelFor(hint) : p.label,
-        url: p.url,
-        embedUrl: p.embedUrl || '',
-        kind: p.kind,
-        referrer: referrerFor(p.url),
-        origin: 'file'
-      });
-    }
-  }
+  });
   return out;
 }
 
-/* ------------------------- payload shared by the API and the SSR page ------------------------- */
-function buildPayload(id, epKey) {
-  const catalog = loadCatalog();
-  const a = catalog.anime[id];
-  if (!a) return null;
-  const list = episodesOf(catalog, id);
-  const idx = list.findIndex(e => e.key === epKey);
-  const sources = collectSources(id, epKey);
-  const epInfo = idx >= 0 ? list[idx] : null;
+async function buildSources(db, ep) {
+  const rows = db.prepare('SELECT * FROM sources WHERE episode_id = ? AND alive = 1').all(ep.id);
+  const mirrors = rows.filter(r => r.provider === 'mega' || r.provider === 'fshare4')
+    .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0) || a.id - b.id);
+  const hiRows = rows.filter(r => r.provider === 'hianime')
+    .sort((a, b) => (Number(b.priority) || 5) - (Number(a.priority) || 5) || a.id - b.id);
+  const witRows = rows.filter(r => r.provider === 'witanime')
+    .sort((a, b) => (Number(b.priority) || 0) - (Number(a.priority) || 0) || srvNum(a.server) - srvNum(b.server) || a.id - b.id);
 
-  /* Official catalogue destinations are always offered as a last-resort tab
-     (a link, not an extracted video stream). */
-  if (epInfo && /^https:\/\//i.test(epInfo.url)) {
-    const p = normalizeSafe(epInfo.url);
-    if (p && !sources.some(s => s.url === p.url)) {
-      sources.push({
-        id: null,
-        server: p.server,
-        label: epInfo.site || p.label,
-        url: p.url,
-        embedUrl: p.embedUrl || '',
-        kind: p.kind,
-        referrer: referrerFor(p.url),
-        origin: 'official',
-        official: true
-      });
-    }
-  }
+  const out = [];
+  const seen = new Set();
+  const push = s => {
+    if (!s) return;
+    const key = `${s.provider}|${s.server == null ? '' : s.server}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(s);
+  };
 
-  const platforms = (Array.isArray(a.platforms) ? a.platforms : [])
-    .filter(p => p && /^https?:\/\//i.test(String(p.url || '')))
-    .map(p => ({ site: String(p.site || p.url), url: String(p.url) }));
+  for (const r of mirrors) push(storedSource(r));           /* tier 3 elevated: admin mirrors first (priority 10) */
+  for (const r of hiRows) for (const s of await resolveHianime(r)) push(s); /* tier 2: hianime live */
+  for (const r of witRows) push(storedSource(r));           /* tier 1: witanime stored, srv1 first */
 
-  const navKey = (e) => e ? { key: e.key, label: epLabel(e.key), title: e.title || '' } : null;
-  const exists = idx >= 0 || sources.length > 0;
+  return out;
+}
+
+/* ------------------------- payload ------------------------- */
+async function buildPayload(slug, number) {
+  const db = getDb();
+  const anime = db.prepare('SELECT id, slug, title, poster, year, type, witanime_slug, ep_count FROM anime WHERE slug = ?').get(slug);
+  if (!anime) return null;
+  const ep = db.prepare('SELECT id, anime_id, number, title, witanime_path FROM episodes WHERE anime_id = ? AND number = ?').get(anime.id, number);
+  if (!ep) return null;
+
+  const prevRow = db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number < ? ORDER BY number DESC LIMIT 1').get(anime.id, number);
+  const nextRow = db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number > ? ORDER BY number ASC LIMIT 1').get(anime.id, number);
+  const sources = await buildSources(db, ep);
 
   return {
-    exists,
-    anime: {
-      slug: id,
-      title: String(a.titleEn || a.titleAr || id),
-      titleAr: String(a.titleAr || ''),
-      titleEn: String(a.titleEn || ''),
-      poster: String(a.poster || ''),
-      banner: String(a.banner || ''),
-      year: Number(a.year) || null,
-      episodesTotal: Number(a.episodesTotal) || 0,
-      status: String(a.status || ''),
-      format: String(a.format || '')
-    },
-    episode: {
-      key: epKey,
-      number: epInfo && epInfo.n ? epInfo.n : null,
-      label: epLabel(epKey),
-      title: epInfo ? epInfo.title : '',
-      thumb: epInfo ? epInfo.thumb : '',
-      officialUrl: epInfo ? epInfo.url : '',
-      officialSite: epInfo ? epInfo.site : ''
-    },
-    sources,
-    platforms,
-    nav: {
-      prev: idx > 0 ? navKey(list[idx - 1]) : null,
-      next: idx >= 0 && idx < list.length - 1 ? navKey(list[idx + 1]) : null
-    },
-    episodeCount: list.length
+    anime: { slug: anime.slug, title: anime.title, poster: anime.poster || '' },
+    episode: { number: ep.number, title: epTitle(ep) },
+    prev: prevRow ? prevRow.number : null,
+    next: nextRow ? nextRow.number : null,
+    sources
   };
+}
+
+function dbUnavailable(res, err) {
+  console.error('[watch] database error:', err && err.message ? err.message : err);
+  return res.status(503).json({ error: 'قاعدة بيانات البث غير مهيأة بعد — شغّل node db/init.mjs.' });
 }
 
 /* ------------------------- GET /api/watch/:slug/:number ------------------------- */
 const apiRouter = express.Router();
-apiRouter.get('/:slug/:number', (req, res) => {
+apiRouter.get('/:slug/:number', async (req, res) => {
   const slug = String(req.params.slug || '');
   const number = String(req.params.number || '');
-  if (!SLUG_RE.test(slug) || !EP_RE.test(number)) {
-    return res.status(400).json({ error: 'معرّف أنمي أو حلقة غير صالح.' });
-  }
-  const payload = buildPayload(slug, number);
-  if (!payload || !payload.exists) return res.status(404).json({ error: 'الحلقة غير موجودة.' });
+  if (!SLUG_RE.test(slug) || !NUM_RE.test(number)) return res.status(400).json({ error: 'طلب غير صالح.' });
+  let payload;
+  try { payload = await buildPayload(slug, Number(number)); }
+  catch (err) { return dbUnavailable(res, err); }
+  if (!payload) return res.status(404).json({ error: 'الحلقة غير متوفرة.' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({
-    ok: true,
-    anime: payload.anime,
-    episode: payload.episode,
-    sources: payload.sources,
-    platforms: payload.platforms,
-    nav: payload.nav,
-    episodeCount: payload.episodeCount
-  });
+  res.json(payload);
 });
 
-/* ------------------------- SSR shell ------------------------- */
-let watchTemplate = { mtimeMs: -1, size: -1, html: '' };
+/* ------------------------- SSR template ------------------------- */
+let tplCache = { mtimeMs: -1, size: -1, html: '' };
 function template() {
-  const file = path.join(ROOT, 'watch.html');
+  const file = path.join(ROOT, 'public', 'watch.html');
   let stat = null;
   try { stat = fs.statSync(file); } catch (e) { return ''; }
-  if (watchTemplate.html && watchTemplate.mtimeMs === stat.mtimeMs && watchTemplate.size === stat.size) return watchTemplate.html;
-  watchTemplate = { mtimeMs: stat.mtimeMs, size: stat.size, html: fs.readFileSync(file, 'utf8') };
-  return watchTemplate.html;
+  if (tplCache.html && tplCache.mtimeMs === stat.mtimeMs && tplCache.size === stat.size) return tplCache.html;
+  tplCache = { mtimeMs: stat.mtimeMs, size: stat.size, html: fs.readFileSync(file, 'utf8') };
+  return tplCache.html;
 }
-
 function jsonLdScript(obj) {
   return `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
 }
 
-/* ------------------------- GET /watch/:slug/:number (SEO-injected page) ------------------------- */
-const pageRouter = express.Router();
-pageRouter.get('/:slug/:number', (req, res, next) => {
-  const slug = String(req.params.slug || '');
-  const number = String(req.params.number || '');
-  if (!SLUG_RE.test(slug) || !EP_RE.test(number)) return next();
-
-  const payload = buildPayload(slug, number);
+function renderNotFound(res, slug, number) {
+  const html = template();
+  if (!html) return res.status(404).type('text/plain').send('Not found');
   const base = appUrl();
   const canonical = `${base}/watch/${encodeURIComponent(slug)}/${encodeURIComponent(number)}`;
-  const html = template();
-  if (!html) return next();
+  let out = html;
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, () => '<title>الحلقة غير متوفرة | أنمي نوفا — ANINOVA</title>');
+  out = out.replace(/<meta name="description" content="[^"]*"\s*\/?>/i, () => '<meta name="description" content="هذه الحلقة غير متوفرة على أنمي نوفا — جرّب البحث في المكتبة أو العودة إلى الرئيسية." />');
+  out = out.replace('<!--SEO-->', () => `<meta name="robots" content="noindex,follow" />\n  <link rel="canonical" href="${esc(canonical)}" />`);
+  out = out.replace('<!--H1-->', () => 'الحلقة غير متوفرة');
+  out = out.replace('<!--SUB-->', () => 'هذا الرابط لا يطابق حلقة مفهرسة.');
+  out = out.replace('<!--NAV-->', () => '<a href="/">العودة إلى الرئيسية</a>');
+  out = out.replace('<!--PAYLOAD-->', () => '<script>window.__WATCH__ = null;</script>');
+  res.status(404).type('html').setHeader('Cache-Control', 'no-cache');
+  return res.send(out);
+}
 
-  /* Unknown anime/episode: keep the watch shell (friendly in-page message) but answer 404 + noindex. */
-  if (!payload || !payload.exists) {
-    let out = html;
-    out = out.replace(/<title>[\s\S]*?<\/title>/i, () => '<title>الحلقة غير موجودة | أنمي نوفا</title>');
-    out = out.replace(/<meta name="description" content="[^"]*"\s*\/?>/i, () => '<meta name="description" content="الحلقة المطلوبة غير موجودة على أنمي نوفا — تصفّح الأنيميشن من الصفحة الرئيسية." />');
-    out = out.replace('<!--SEO-->', () => `  <meta name="robots" content="noindex,follow" />\n  <link rel="canonical" href="${esc(canonical)}" />`);
-    out = out.replace('<!--NOSCRIPT-->', () => '<noscript><div class="wrap" style="padding:24px 0;line-height:1.9"><h1>الحلقة غير موجودة</h1><p><a href="/">العودة إلى الرئيسية</a> · <a href="/sitemap.xml">خريطة الموقع</a></p></div></noscript>');
-    out = out.replace('<!--PAYLOAD-->', () => '<script>window.__ANINOVA_WATCH__ = null;</script>');
-    res.status(404).type('html').setHeader('Cache-Control', 'no-cache');
-    return res.send(out);
+/* ------------------------- GET /watch/:slug/:number ------------------------- */
+const pageRouter = express.Router();
+pageRouter.get('/:slug/:number', async (req, res, next) => {
+  const slug = String(req.params.slug || '');
+  const number = String(req.params.number || '');
+  if (!SLUG_RE.test(slug) || !NUM_RE.test(number)) return next();
+
+  let payload;
+  try { payload = await buildPayload(slug, Number(number)); }
+  catch (err) {
+    if (err && /not found/i.test(err.message || '')) return res.status(503).type('html').send('<!DOCTYPE html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>الموقع قيد التهيئة</title><body style="background:#05070f;color:#eef1ff;font-family:sans-serif;padding:40px;text-align:center"><h1>الموقع قيد التهيئة</h1><p>قاعدة بيانات البث غير مهيأة بعد. شغّل <code>node db/init.mjs</code> ثم أعد المحاولة.</p></body></html>');
+    return next(err);
   }
+  if (!payload) return renderNotFound(res, slug, number);
 
-  const name = payload.anime.titleAr || payload.anime.title;
-  const epLabelText = payload.episode.label;
-  const epTitle = payload.episode.title ? ` — ${payload.episode.title}` : '';
-  const title = `مشاهدة ${epLabelText} من ${name}${epTitle} | أنمي نوفا`;
-  const serverNames = payload.sources.filter(s => s.origin !== 'official').map(s => s.label);
-  const description = [
-    `مشاهدة ${epLabelText} من ${name} على أنمي نوفا`,
-    serverNames.length ? `عبر ${[...new Set(serverNames)].slice(0, 4).join('، ')}` : 'مع روابط المنصات الرسمية',
-    payload.anime.episodesTotal ? `— ${payload.anime.episodesTotal} حلقة` : ''
-  ].filter(Boolean).join(' ').slice(0, 300);
-  const image = payload.episode.thumb || payload.anime.poster || payload.anime.banner || '';
+  const html = template();
+  if (!html) return res.status(404).type('text/plain').send('Watch template missing: public/watch.html');
+
+  const base = appUrl();
+  const canonical = `${base}/watch/${encodeURIComponent(slug)}/${encodeURIComponent(number)}`;
+  const animeTitle = payload.anime.title;
+  const epName = payload.episode.title;
+  const title = `${animeTitle} — ${epName} | مشاهدة مباشرة | أنمي نوفا`;
+  const mirrorCount = payload.sources.length;
+  const description = `مشاهدة ${epName} من أنمي ${animeTitle} مترجمة عربيًا أونلاين. ${mirrorCount ? `${mirrorCount} سيرفر مشاهدة متاح الآن.` : 'لا توجد سيرفرات متاحة حاليًا.'} المصادر من مواقع خارجية، الموقع لا يستضيف ملفات.`.slice(0, 300);
+  const image = payload.anime.poster || '';
 
   const metas = [
     `<link rel="canonical" href="${esc(canonical)}" />`,
-    `<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1" />`,
+    `<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" />`,
     `<meta property="og:site_name" content="أنمي نوفا — ANINOVA" />`,
     `<meta property="og:locale" content="ar_AR" />`,
-    `<meta property="og:type" content="video.other" />`,
+    `<meta property="og:type" content="video.episode" />`,
     `<meta property="og:title" content="${esc(title)}" />`,
     `<meta property="og:description" content="${esc(description)}" />`,
     `<meta property="og:url" content="${esc(canonical)}" />`,
@@ -302,73 +227,55 @@ pageRouter.get('/:slug/:number', (req, res, next) => {
     `<meta name="twitter:title" content="${esc(title)}" />`,
     `<meta name="twitter:description" content="${esc(description)}" />`,
     image ? `<meta name="twitter:image" content="${esc(image)}" />` : ''
-  ];
-  const gv = String(process.env.GOOGLE_SITE_VERIFICATION || '').trim();
-  if (gv) metas.push(`<meta name="google-site-verification" content="${esc(gv)}" />`);
+  ].filter(Boolean);
 
   const jsonLd = [
     {
       '@context': 'https://schema.org',
-      '@type': payload.anime.format === 'MOVIE' ? 'Movie' : 'TVEpisode',
-      name: `${name} — ${epLabelText}${payload.episode.title ? `: ${payload.episode.title}` : ''}`,
+      '@type': 'TVEpisode',
+      name: `${animeTitle} — ${epName}`,
       url: canonical,
-      image: image || undefined,
+      ...(image ? { image } : {}),
       description,
-      episodeNumber: payload.episode.number || undefined,
-      partOfSeries: payload.anime.format === 'MOVIE' ? undefined : {
-        '@type': 'TVSeries',
-        name,
-        url: `${base}/anime/${encodeURIComponent(slug)}`,
-        numberOfEpisodes: payload.anime.episodesTotal || undefined
-      },
-      partOf: payload.anime.format === 'MOVIE' ? {
-        '@type': 'Movie', name, url: `${base}/anime/${encodeURIComponent(slug)}`
-      } : undefined
+      episodeNumber: payload.episode.number,
+      inLanguage: 'ar',
+      partOfSeries: { '@type': 'TVSeries', name: animeTitle, url: `${base}/anime/${encodeURIComponent(slug)}` },
+      potentialAction: { '@type': 'WatchAction', target: canonical }
     },
     {
-      '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'الرئيسية', item: `${base}/` },
-        { '@type': 'ListItem', position: 2, name, item: `${base}/anime/${encodeURIComponent(slug)}` },
-        { '@type': 'ListItem', position: 3, name: epLabelText, item: canonical }
+        { '@type': 'ListItem', position: 2, name: animeTitle, item: `${base}/anime/${encodeURIComponent(slug)}` },
+        { '@type': 'ListItem', position: 3, name: epName, item: canonical }
       ]
     }
   ];
 
-  const mirrorLinks = payload.sources.map(s =>
-    `<li><a href="${esc(s.official ? s.url : (s.embedUrl || s.url))}" rel="nofollow noopener">${esc(s.label)}</a></li>`
-  ).join('');
-  const navLinks = [payload.nav.prev, payload.nav.next].filter(Boolean)
-    .map(n => `<li><a href="/watch/${encodeURIComponent(slug)}/${encodeURIComponent(n.key)}">${esc(n.label)}</a></li>`).join('');
-  const noscript = `<noscript>
-    <div class="wrap" style="padding:24px 0;line-height:1.9">
-      <h1>${esc(name)} — ${esc(epLabelText)}</h1>
-      <p>${esc(description)}</p>
-      ${mirrorLinks ? `<h2>سيرفرات المشاهدة</h2><ul>${mirrorLinks}</ul>` : ''}
-      ${payload.platforms.length ? `<h2>مشاهدة رسمية</h2><ul>${payload.platforms.map(p => `<li><a href="${esc(p.url)}" rel="nofollow noopener">${esc(p.site)}</a></li>`).join('')}</ul>` : ''}
-      ${navLinks ? `<h2>حلقات أخرى</h2><ul>${navLinks}</ul>` : ''}
-      <p><a href="/anime/${encodeURIComponent(slug)}">صفحة ${esc(name)}</a> · <a href="/">الرئيسية</a> · <a href="/sitemap.xml">خريطة الموقع</a></p>
-    </div>
-  </noscript>`;
+  const watchHref = n => `/watch/${encodeURIComponent(slug)}/${encodeURIComponent(n)}`;
+  const nav = [
+    payload.prev != null ? `<a href="${watchHref(payload.prev)}" rel="prev">→ الحلقة ${esc(payload.prev)}</a>` : '<span class="is-off">الحلقة الأولى</span>',
+    `<a href="/anime/${encodeURIComponent(slug)}">كل الحلقات</a>`,
+    payload.next != null ? `<a href="${watchHref(payload.next)}" rel="next">الحلقة ${esc(payload.next)} ←</a>` : '<span class="is-off">آخر حلقة</span>'
+  ].join('');
 
-  const payloadJson = JSON.stringify({
-    anime: payload.anime,
-    episode: payload.episode,
-    sources: payload.sources,
-    platforms: payload.platforms,
-    nav: payload.nav,
-    episodeCount: payload.episodeCount
-  }).replace(/</g, '\\u003c');
+  const crumbs = `<a href="/">الرئيسية</a><span class="sep">›</span><a href="/anime/${encodeURIComponent(slug)}">${esc(animeTitle)}</a><span class="sep">›</span><span>${esc(epName)}</span>`;
 
+  const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
   let out = html;
   out = out.replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${esc(title)}</title>`);
   out = out.replace(/<meta name="description" content="[^"]*"\s*\/?>/i, () => `<meta name="description" content="${esc(description)}" />`);
-  out = out.replace('<!--SEO-->', () => `  ${metas.filter(Boolean).join('\n  ')}\n  ${jsonLd.map(jsonLdScript).join('\n  ')}`);
-  out = out.replace('<!--NOSCRIPT-->', () => noscript);
-  out = out.replace('<!--PAYLOAD-->', () => `<script>window.__ANINOVA_WATCH__ = ${payloadJson};</script>`);
+  out = out.replace('<!--SEO-->', () => metas.join('\n  ') + '\n  ' + jsonLd.map(jsonLdScript).join('\n  '));
+  out = out.replace('<!--H1-->', () => `${esc(animeTitle)} — ${esc(epName)}`);
+  out = out.replace('<!--SUB-->', () => `${esc(payload.anime.slug)} · ${payload.sources.length ? `${payload.sources.length} سيرفر متاح` : 'لا توجد سيرفرات متاحة حاليًا'}`);
+  out = out.replace('<!--NAV-->', () => nav);
+  out = out.replace('<!--CRUMBS-->', () => crumbs);
+  out = out.replace('<!--PAYLOAD-->', () => `<script>window.__WATCH__ = ${payloadJson};</script>`);
+  out = out.replace(/<img id="side-poster"[^>]*>/i, () => `<img id="side-poster" alt="${esc(animeTitle)}" src="${esc(image)}" referrerpolicy="no-referrer" />`);
 
   res.status(200).type('html').setHeader('Cache-Control', 'no-cache');
-  res.send(out);
+  return res.send(out);
 });
 
-module.exports = { apiRouter, pageRouter };
+module.exports = { apiRouter, pageRouter, buildPayload };
