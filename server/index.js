@@ -18,7 +18,7 @@ const commentRoutes = require('./comments');
 const { smtpConfigured } = require('./mail');
 const { publicRouter: sourcesPublic, adminRouter: sourcesAdmin } = require('./sources');
 const watchRoutes = require('./watch');
-const streamRoutes = require('./stream');
+const streamRoutes = require('./proxy.mjs').default; /* T3: referer-injecting HLS proxy */
 const { loadCatalog, DATA_FILE: CATALOG_FILE } = require('./catalog');
 const { startScheduler } = require('./sync');
 const seo = require('./seo');
@@ -40,8 +40,8 @@ app.use((req, res, next) => {
 
 /* Keep server code, env files, database and tooling off the public web. */
 app.use((req, res, next) => {
-  if (/^\/(?:server|tools|data|node_modules)(?:\/|$)/i.test(req.path) ||
-      /^\/(?:\.env|\.git|\.sync\.lock|package(?:-lock)?\.json|README\.md|\.gitignore)/i.test(req.path)) {
+  if (/^\/(?:server|tools|data|node_modules|lib|db|scripts|test|debug)(?:\/|$)/i.test(req.path) ||
+      /^\/(?:\.env|\.git|\.sync\.lock|package(?:-lock)?\.json|README\.md|OPENCODE\.md|\.gitignore)/i.test(req.path)) {
     return res.status(404).type('text/plain').send('Not found');
   }
   next();
