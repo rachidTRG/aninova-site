@@ -1,0 +1,10 @@
+const Database = require('better-sqlite3');
+const db = new Database('data/aninova.db');
+console.log('anime count:', db.prepare('SELECT COUNT(*) n FROM anime').get().n);
+console.log('catalog with slug:', db.prepare("SELECT COUNT(*) n FROM anime WHERE origin='catalog' AND slug IS NOT NULL AND slug <> ''").get().n);
+console.log('catalog with witanime_slug:', db.prepare("SELECT COUNT(*) n FROM anime WHERE origin='catalog' AND witanime_slug IS NOT NULL AND witanime_slug <> ''").get().n);
+console.log('episodes count:', db.prepare('SELECT COUNT(*) n FROM episodes').get().n);
+console.log('sources count:', db.prepare('SELECT COUNT(*) n FROM sources').get().n);
+const rows = db.prepare('SELECT id,slug,title,year,witanime_slug,origin,ep_count FROM anime WHERE witanime_slug IS NOT NULL ORDER BY ep_count DESC LIMIT 8').all();
+console.log('anime with witanime_slug:');
+rows.forEach(r => console.log(`  ${r.id}: ${r.slug} ${r.title}(${r.year}) slug=${r.witanime_slug} ep_count=${r.ep_count} origin=${r.origin}`));
