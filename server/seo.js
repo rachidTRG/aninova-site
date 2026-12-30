@@ -148,7 +148,8 @@ function sitemapXml(req, res) {
     })),
     { loc: `${base}/about`, lastmod, changefreq: 'monthly', priority: '0.3' },
     { loc: `${base}/privacy`, lastmod, changefreq: 'yearly', priority: '0.2' },
-    { loc: `${base}/terms`, lastmod, changefreq: 'yearly', priority: '0.2' }
+    { loc: `${base}/terms`, lastmod, changefreq: 'yearly', priority: '0.2' },
+    { loc: `${base}/dmca`, lastmod, changefreq: 'yearly', priority: '0.2' }
   ];
   const body = urls.map(u => `  <url>\n    <loc>${escXml(u.loc)}</loc>\n    <lastmod>${escXml(u.lastmod)}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`).join('\n');
   res.type('application/xml').setHeader('Cache-Control', 'public, max-age=1800');
@@ -263,7 +264,7 @@ function homePage(req, res) {
       ${latestHtml}
       <h2>مكتبة الأنمي (${ids.length} عنوان)</h2>
       <ul>${links}</ul>
-      <p><a href="/sitemap.xml">خريطة الموقع الكاملة</a> · <a href="/about">من نحن</a> · <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a></p>
+      <p><a href="/sitemap.xml">خريطة الموقع الكاملة</a> · <a href="/about">من نحن</a> · <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a> · <a href="/dmca">سياسة حقوق النشر (DMCA)</a></p>
     </div>
   </noscript>`;
 
@@ -278,8 +279,9 @@ function animePage(req, res, next) {
   if (!/^[a-z0-9_-]{1,40}$/i.test(id) || !Object.prototype.hasOwnProperty.call(catalog.anime, id)) return notFoundPage(req, res);
 
   const a = catalog.anime[id] || {};
-  const name = a.titleEn || a.titleAr || id;
-  const nameAlt = [a.titleAr, a.titleNative].filter(Boolean).join(' / ');
+  const name = a.titleAr || a.titleEn || id;
+  const nameAlt = [a.titleEn, a.titleNative].filter(Boolean).join(' / ');
+  const summaryAr = a.descriptionAr || a.synAr || a.description || '';
   const genreRaw = Array.isArray(a.genres) ? a.genres : [];
   const genreAr = genreRaw.map(g => GENRE_AR[g] || g);
   const statusAr = STATUS_AR[a.status] || '';
@@ -333,10 +335,10 @@ function animePage(req, res, next) {
       '@context': 'https://schema.org',
       '@type': a.format === 'MOVIE' ? 'Movie' : 'TVSeries',
       name,
-      alternateName: [a.titleAr, a.titleNative].filter(Boolean),
+      alternateName: [a.titleEn, a.titleNative].filter(Boolean),
       url: canonical,
       image: [poster, banner].filter(Boolean),
-      description: String(a.description || description).slice(0, 1200),
+      description: String(summaryAr || description).slice(0, 1200),
       genre: genreRaw,
       inLanguage: 'ja',
       datePublished: year || undefined,
@@ -355,7 +357,7 @@ function animePage(req, res, next) {
   const noscript = `<noscript>
     <div class="wrap" style="padding:24px 0;line-height:1.9">
       <h1>${esc(name)}${nameAlt ? ` — ${esc(nameAlt)}` : ''}</h1>
-      <p>${esc(a.description || description)}</p>
+      <p>${esc(summaryAr || description)}</p>
       <ul>
         ${year ? `<li>سنة العرض: ${esc(year)}</li>` : ''}
         ${statusAr ? `<li>الحالة: ${esc(statusAr)}</li>` : ''}
@@ -368,7 +370,7 @@ function animePage(req, res, next) {
       ${epLinks ? `<h2>حلقات متاحة على السيرفرات</h2><ul>${epLinks}</ul>` : ''}
       <h2>أنميات أخرى</h2>
       <ul>${otherLinks}</ul>
-      <p><a href="/">الرئيسية</a> · <a href="/about">من نحن</a> · <a href="/privacy">سياسة الخصوصية</a></p>
+      <p><a href="/">الرئيسية</a> · <a href="/about">من نحن</a> · <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a> · <a href="/dmca">سياسة حقوق النشر (DMCA)</a></p>
     </div>
   </noscript>`;
 

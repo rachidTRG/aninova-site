@@ -57,7 +57,7 @@ function layout({ title, description, path, body }) {
     <div class="wrap footer-bottom">
       <span>© ${new Date().getFullYear()} أنمي نوفا — ANINOVA</span>
       <span>
-        <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a> · <a href="/about">من نحن</a>
+        <a href="/privacy">سياسة الخصوصية</a> · <a href="/terms">شروط الاستخدام</a> · <a href="/dmca">سياسة حقوق النشر (DMCA)</a> · <a href="/about">من نحن</a>
       </span>
     </div>
   </footer>
@@ -225,4 +225,24 @@ function about(req, res) {
   }));
 }
 
-module.exports = { privacy, terms, about };
+function dmca(req, res) {
+  const email = esc(contactEmail());
+  const body = `
+    <p>يحترم موقع <strong>أنمي نوفا (ANINOVA)</strong> حقوق الملكية الفكرية. الموقع لا يستضيف ولا يرفع أي ملفات فيديو على خوادمه؛ جميع السيرفرات المدمجة هي روابط خارجية متاحة على الإنترنت.</p>
+    <h2>تقديم إشعار إزالة (DMCA)</h2>
+    <p>إذا كنت مالك حقوق نشر أو ممثلًا مفوّضًا وتعتقد أن أي رابط ظاهر في الموقع ينتهك حقوقك، يرجى مراسلتنا مع تضمين:</p>
+    <ul>
+      <li>رابط الصفحة المعنية على الموقع.</li>
+      <li>وصف العمل المحمي بحقوق النشر وإثبات الملكية أو التفويض.</li>
+      <li>بيانات التواصل الخاصة بك.</li>
+    </ul>
+    <p>للمراسلة والإزالة الفورية: <a href="mailto:${email}">${email}</a>.</p>`;
+  send(res, layout({
+    title: 'سياسة حقوق النشر (DMCA) — أنمي نوفا | ANINOVA',
+    description: 'سياسة حقوق النشر وإشعارات الإزالة (DMCA) لموقع أنمي نوفا.',
+    path: '/dmca',
+    body
+  }));
+}
+
+module.exports = { privacy, terms, about, dmca };
