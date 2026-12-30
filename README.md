@@ -1,3 +1,13 @@
+---
+title: ANINOVA
+emoji: 🎬
+colorFrom: indigo
+colorTo: cyan
+sdk: docker
+app_port: 3000
+pinned: false
+---
+
 # ANINOVA — أنمي نوفا
 
 موقع أنمي عربي (RTL) مع:
