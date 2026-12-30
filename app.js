@@ -154,6 +154,41 @@ const ARTICLES = [
 
 /* ------------------------- CATALOG DATA (AniList) ------------------------- */
 const DB = (window.ANINOVA_DATA && window.ANINOVA_DATA.anime) || {};
+/* Arabic overlay (scripts/translate-catalog.mjs -> data-ar.js): titleAr + synAr for every catalog entry. */
+const AR_OVERLAY = window.ANINOVA_AR || {};
+Object.keys(AR_OVERLAY).forEach(id => {
+  const inf = DB[id];
+  const x = AR_OVERLAY[id];
+  if (!inf || !x) return;
+  if (x.t) inf.titleAr = x.t;
+  if (x.s) inf.synAr = x.s;
+});
+/* Arabic dub catalog (scripts/harvest-dub.mjs -> dub.js): marks dubbed entries + adds dub-only cards. */
+const DUB_OVERLAY = (window.ANINOVA_DUB && window.ANINOVA_DUB.entries) || {};
+Object.keys(DUB_OVERLAY).forEach(id => {
+  const d = DUB_OVERLAY[id];
+  if (!d) return;
+  if (!DB[id]) {
+    DB[id] = {
+      titleEn: d.titleEn || d.title || id,
+      titleAr: d.titleAr || d.titleEn || d.title || id,
+      description: d.synAr || '',
+      synAr: d.synAr || '',
+      poster: d.poster || '',
+      format: d.format || (d.movie ? 'MOVIE' : 'TV'),
+      status: 'FINISHED',
+      year: d.year || '',
+      episodesTotal: d.count || 0,
+      genres: d.genres || ['أنمي'],
+      dub: true,
+      extra: true,
+      dubEpisodes: d.episodes || []
+    };
+  } else {
+    DB[id].dub = true;
+    DB[id].dubEpisodes = d.episodes || [];
+  }
+});
 const infoOf = id => DB[id] || {};
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /* Auto catalog: any anime present in data.js but not hand-written above becomes a
@@ -188,6 +223,7 @@ function autoEntry(id, inf, i) {
     genres: (genres.length ? genres.slice(0, 4) : ['أنمي']).map(esc),
     pal, glyph: native || '★',
     syn: esc(inf.synAr || inf.description || 'لا يوجد وصف متاح لهذا العنوان حاليًا.'),
+    dub: !!inf.dub,
     auto: true
   };
 }
@@ -315,6 +351,7 @@ function renderHero() {
             <span class="mini-chip star">${STAR}${a.rating}</span>
             <span class="mini-chip">${a.type} · ${infoOf(a.id).episodesTotal || a.eps} حلقة</span>
             <span class="mini-chip ${a.status === 'مستمر' ? 'live' : ''}">${a.status}</span>
+            ${a.dub ? '<span class="mini-chip dub">مدبلج بالعربية</span>' : ''}
           </div>
           <p>${a.syn}</p>
           <div class="show-actions">
@@ -368,6 +405,7 @@ function cardHTML(a, opts = {}) {
       <div class="card-badges">
         <span class="badge type">${a.type}</span>
         <span class="badge ${a.status === 'مستمر' ? 'live' : 'done'}">${a.status}</span>
+        ${a.dub ? '<span class="badge dub" title="متوفر بالدبلجة العربية">مدبلج</span>' : ''}
       </div>
       <span class="rating-chip">${STAR}${a.rating}</span>
       ${opts.rank ? `<span class="card-rank">${String(opts.rank).padStart(2, '0')}</span>` : ''}
@@ -415,7 +453,8 @@ let query = '';
 
 const genreCounts = {};
 ANIME.forEach(a => a.genres.forEach(g => { genreCounts[g] = (genreCounts[g] || 0) + 1; }));
-const GENRES = ['الكل', ...Object.keys(genreCounts).sort((a, b) => genreCounts[b] - genreCounts[a])];
+const DUB_COUNT = ANIME.filter(a => a.dub).length;
+const GENRES = ['الكل', ...(DUB_COUNT ? ['مدبلج عربي'] : []), ...Object.keys(genreCounts).sort((a, b) => genreCounts[b] - genreCounts[a])];
 
 function renderChips() {
   chipsEl.innerHTML = GENRES.map(g => `<button class="chip${g === activeGenre ? ' active' : ''}" data-genre="${g}" type="button">${g}</button>`).join('');
@@ -425,7 +464,8 @@ function renderGrid() {
   const q = query.trim().toLowerCase();
   let list = favOnly ? ANIME.filter(a => favs.has(a.id)) : ANIME.slice();
   list = list.filter(a => {
-    if (activeGenre !== 'الكل' && !a.genres.includes(activeGenre)) return false;
+    if (activeGenre === 'مدبلج عربي') { if (!a.dub) return false; }
+    else if (activeGenre !== 'الكل' && !a.genres.includes(activeGenre)) return false;
     if (activeStatus !== 'all') {
       if (activeStatus === 'فيلم') { if (a.type !== 'فيلم') return false; }
       else if (a.status !== activeStatus) return false;
@@ -1001,7 +1041,16 @@ let epShown = 0;
 const EP_PAGE = 24;
 const epCache = {};
 
-function platformsOf(a) { return infoOf(a.id).platforms || []; }
+const PAID_PLATFORMS = new Set([
+  'crunchyroll', 'netflix', 'amazon prime video', 'prime video', 'hulu',
+  'disney plus', 'disney+', 'hidive', 'funimation', 'star+', 'apple tv+', 'crunchyroll store'
+]);
+function isPaidPlatform(name) {
+  return PAID_PLATFORMS.has(String(name || '').trim().toLowerCase());
+}
+function platformsOf(a) {
+  return (infoOf(a.id).platforms || []).filter(p => p && !isPaidPlatform(p.site));
+}
 
 /* Build the full episode list for an anime: official stream episodes by number,
    numbered placeholders for the rest, specials (n = 0) first. */
@@ -1021,19 +1070,23 @@ function episodesOf(a) {
      even when AniList's episode count lags behind a just-aired episode. */
   SCHEDULE.forEach(e => { if (e.animeId === a.id) { const n = Number(e.ep); if (n > maxN) maxN = n; } });
   const list = [];
-  specials.forEach((e, i) => list.push({
-    n: 0, key: `s${i + 1}`,
-    title: (e.title || `حلقة خاصة ${i + 1}`).replace(/^Special\s+(\d+)$/, 'حلقة خاصة $1'),
-    thumb: e.thumb || '', url: e.url || '', site: e.site || ''
-  }));
+  specials.forEach((e, i) => {
+    const paid = isPaidPlatform(e.site) || /crunchyroll|netflix|hulu|disneyplus|hidive/i.test(String(e.url || ''));
+    list.push({
+      n: 0, key: `s${i + 1}`,
+      title: (e.title || `حلقة خاصة ${i + 1}`).replace(/^Special\s+(\d+)$/, 'حلقة خاصة $1'),
+      thumb: e.thumb || '', url: paid ? '' : (e.url || ''), site: paid ? '' : (e.site || '')
+    });
+  });
   for (let n = 1; n <= maxN; n++) {
     const s = byN.get(n);
+    const paid = s && (isPaidPlatform(s.site) || /crunchyroll|netflix|hulu|disneyplus|hidive/i.test(String(s.url || '')));
     list.push({
       n, key: String(n),
       title: (s && s.title) || '',
       thumb: (s && s.thumb) || '',
-      url: (s && s.url) || '',
-      site: (s && s.site) || ''
+      url: paid ? '' : ((s && s.url) || ''),
+      site: paid ? '' : ((s && s.site) || '')
     });
   }
   epCache[a.id] = list;
@@ -1045,6 +1098,7 @@ const SOURCE_MAP = (window.ANINOVA_SOURCES && typeof window.ANINOVA_SOURCES === 
 let DB_SOURCE_MAP = {};
 let sourcesLoaded = false;
 const SERVER_LABELS = {
+  vidlink: 'VidLink (مترجم)', vidfast: 'VidFast (مترجم)', 'vidlink-dub': 'VidLink (مدبلج)',
   mega: 'MEGA', '4shared': '4shared', gdrive: 'Google Drive', mediafire: 'MediaFire',
   youtube: 'YouTube', dailymotion: 'Dailymotion', vk: 'VK', okru: 'OK.ru',
   streamwish: 'StreamWish', filemoon: 'Filemoon', doodstream: 'DoodStream', mixdrop: 'MixDrop',
@@ -1198,7 +1252,8 @@ function renderServerChips() {
   }
   el.innerHTML = currentSources.map((src, i) => {
     const label = src.label || labelForServer(src.server);
-    return `<button type="button" class="server-btn${i === playerServerIdx ? ' active' : ''}" data-play-server="${i}" role="tab" aria-selected="${i === playerServerIdx}">${esc(label)}</button>`;
+    const audio = src.audio === 'ar-dub' ? '<span class="badge audio" dir="auto">مدبلج</span>' : '';
+    return `<button type="button" class="server-btn${i === playerServerIdx ? ' active' : ''}" data-play-server="${i}" role="tab" aria-selected="${i === playerServerIdx}" title="${esc(label)}">${esc(label)}${audio}</button>`;
   }).join('');
 }
 
@@ -1234,18 +1289,29 @@ function renderPlayer() {
   const epTitle = ep.title ? ` · ${ep.title}` : '';
   if (!currentSources.length) {
     stage.classList.add('is-empty');
-    if (nowEl) nowEl.innerHTML = `<strong>${esc(epLabel)}</strong>${ep.title ? ' · ' + esc(ep.title) : ''} — <span>لا توجد سيرفرات بعد</span>`;
+    if (nowEl) nowEl.innerHTML = `<strong>${esc(epLabel)}</strong>${ep.title ? ' · ' + esc(ep.title) : ''} — <span>جاري البحث عن سيرفرات مجانية...</span>`;
     if (extEl) { extEl.hidden = true; extEl.removeAttribute('href'); }
-    const plats = platformsOf(a);
     stage.innerHTML = `<div class="player-empty">
       <span class="player-empty-icon">${PLAY}</span>
-      <strong>سيرفرات ${esc(epLabel)} لم تُضف بعد</strong>
-      <p>شاهد ${esc(epLabel)} من صفحة الحلقة عبر السيرفرات المتاحة، أو أضف روابط من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a>.</p>
+      <strong>سيرفرات ${esc(epLabel)} المجانية</strong>
+      <p>يمكنك مشاهدة ${esc(epLabel)} من صفحة المشاهدة مباشرة أو إضافة سيرفرات جديدة من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a>.</p>
       <div class="player-empty-actions">
-        <a class="btn btn-primary sm" href="${watchHref(a.id, ep.key)}">${PLAY}<span>مشاهدة ${esc(epLabel)}</span></a>
-        ${plats.length ? `<span class="server-hint">أو شاهد رسميًا:</span>${plats.slice(0, 3).map(p => `<a class="btn btn-ghost sm" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.site)} ${EXT}</a>`).join('')}` : ''}
+        <a class="btn btn-primary sm" href="${watchHref(a.id, ep.key)}">${PLAY}<span>مشاهدة ${esc(epLabel)} مجانًا</span></a>
       </div>
     </div>`;
+    fetch(`/api/watch/${encodeURIComponent(a.id)}/${encodeURIComponent(ep.key)}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (!data || !Array.isArray(data.sources) || !data.sources.length) return;
+        if (!modalAnime || modalAnime.id !== a.id) return;
+        currentSources = data.sources.map(s => ({ server: s.server || s.provider || '', label: s.label || '', audio: s.audio || '', url: s.src || s.url || '' })).filter(s => s.url);
+        if (currentSources.length) {
+          playerServerIdx = 0;
+          renderServerChips();
+          renderPlayer();
+        }
+      })
+      .catch(() => {});
     return;
   }
   playerServerIdx = Math.min(playerServerIdx, currentSources.length - 1);
@@ -1543,6 +1609,7 @@ function openModal(id, opts = {}) {
           <span class="mini-chip">${inf.year || a.year}</span>
           <span class="mini-chip">${epsChip}</span>
           <span class="mini-chip ${a.status === 'مستمر' ? 'live' : ''}">${a.status}</span>
+          ${a.dub ? '<span class="mini-chip dub">مدبلج بالعربية</span>' : ''}
           ${inf.nextEpisode && inf.nextAiringAt ? `<span class="mini-chip next-air" title="${esc(formatDayDate(inf.nextAiringAt))} ${esc(formatTime(inf.nextAiringAt))}">الحلقة ${esc(inf.nextEpisode)} · ${esc(relTime(inf.nextAiringAt))}</span>` : ''}
         </div>
         <p class="syn">${a.syn}</p>
@@ -1552,7 +1619,7 @@ function openModal(id, opts = {}) {
           ${watchNowHref ? `<a class="btn btn-primary sm watch-now" href="${watchNowHref}">${PLAY}<span>شاهد الآن</span></a>` : ''}
           <button class="btn ${fav ? 'btn-ghost' : 'btn-primary'} sm fav-toggle" data-fav="${a.id}" type="button"><span class="fav-label">${fav ? 'في قائمتي ✓' : 'أضف إلى قائمتي'}</span></button>
         </div>
-        <p class="modal-note">الصور والبيانات من AniList. شاهد الحلقات عبر السيرفرات المضافة من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a> أو ملف <code dir="ltr">sources.js</code>، مع روابط رسمية للبدائل.</p>
+        <p class="modal-note">شاهد الحلقات مجانًا عبر السيرفرات المتاحة أو أضف روابط إضافية من <a href="/admin" target="_blank" rel="noopener"><strong>لوحة التحكم</strong></a> وملف <code dir="ltr">sources.js</code>.</p>
       </div>
     </div>
     <div class="modal-watch">
@@ -1581,7 +1648,6 @@ function openModal(id, opts = {}) {
       </div>
       <div class="ep-list" id="ep-list"></div>
       <button type="button" class="btn btn-ghost sm ep-more" id="ep-more" data-ep-more hidden></button>
-      ${plats.length ? `<div class="official-line"><span>مشاهدة رسمية:</span>${plats.map(p => `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.site)} ${EXT}</a>`).join('')}</div>` : ''}
       <section class="comments-section" id="comments-section" aria-label="التعليقات">
         <div class="comments-head"><div class="modal-sub">التعليقات <span class="comments-count" id="comments-count"></span></div></div>
         <div id="comment-composer"></div>

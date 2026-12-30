@@ -16,6 +16,7 @@
   const frame = $('#frame');
   const stateEl = $('#watch-state');
   const sourcesEl = $('#sources');
+  const qualityEl = $('#quality-bar');
   const fallbackEl = $('#fallback');
   const titleEl = $('#watch-title');
   const subEl = $('#watch-sub');
@@ -25,8 +26,8 @@
   const sideTitleEl = $('#side-title');
   const sideMetaEl = $('#side-meta');
 
-  const PROVIDER_NAME = { mega: 'Mega', fshare4: '4shared', witanime: 'سيرفر', hianime: 'سيرفر سريع' };
-  const AUDIO_NAME = { sub: 'مترجمة', dub: 'مدبلجة', raw: 'بلا ترجمة' };
+  const PROVIDER_NAME = { mega: 'Mega', fshare4: '4shared', witanime: 'سيرفر', hianime: 'سيرفر سريع', animerco: 'سيرفر عربي', anime4up: 'سيرفر عربي', animeheaven: 'سيرفر إنجليزي', vidlink: 'VidLink', vidsrc: 'VidSrc' };
+  const AUDIO_NAME = { sub: 'مترجمة', 'ar-sub': 'مترجم عربي', 'ar-dub': 'مدبلج عربي', 'en-sub': 'مترجم إنجليزي', dub: 'مدبلجة', raw: 'بلا ترجمة' };
   const ATTRIBUTION = 'المصادر من مواقع خارجية، الموقع لا يستضيف ملفات.';
 
   let payload = window.__WATCH__ || null;
@@ -58,6 +59,34 @@
   }
 
   /* ------------------------- stage control ------------------------- */
+  function clearQualityBar() {
+    if (!qualityEl) return;
+    qualityEl.innerHTML = '';
+    qualityEl.hidden = true;
+  }
+
+  function renderQualityBar(levels, activeLevel, onPick) {
+    if (!qualityEl) return;
+    if (!Array.isArray(levels) || !levels.length) {
+      clearQualityBar();
+      return;
+    }
+    const items = [{ label: 'تلقائي (Auto)', level: -1 }, ...levels.map((lv, idx) => ({
+      label: lv.height ? `${lv.height}p` : `جودة ${idx + 1}`,
+      level: idx
+    }))];
+    qualityEl.innerHTML = `<span style="align-self:center;color:var(--muted);font-size:.82rem;font-weight:700;margin-left:4px;">الجودة:</span>` +
+      items.map(it => `<button type="button" class="srv-btn${it.level === activeLevel ? ' is-active' : ''}" data-q="${it.level}">${esc(it.label)}</button>`).join('');
+    qualityEl.hidden = false;
+    qualityEl.querySelectorAll('button[data-q]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const lvl = Number(btn.dataset.q);
+        onPick(lvl);
+        qualityEl.querySelectorAll('button[data-q]').forEach(b => b.classList.toggle('is-active', Number(b.dataset.q) === lvl));
+      });
+    });
+  }
+
   function destroyHls() {
     if (hls) { try { hls.destroy(); } catch (e) { /* ignore */ } hls = null; }
   }
@@ -109,6 +138,7 @@
 
     /* iframe / embed -> swap the stage to the iframe, hide the video */
     if (kind === 'iframe' || kind === 'embed') {
+      clearQualityBar();
       stopVideo();
       video.hidden = true;
       destroyHls();
@@ -129,6 +159,7 @@
     video.hidden = false;
     video.poster = (payload && payload.anime && payload.anime.poster) || '';
     if (kind === 'video') {
+      clearQualityBar();
       video.src = raw;
       video.onerror = () => onFatal(index, 'network');
       video.onloadedmetadata = () => { hideState(); try { video.play().catch(() => {}); } catch (e) { /* ignore */ } };
@@ -155,6 +186,9 @@
       instance.on(Hls.Events.MANIFEST_PARSED, () => {
         if (hls !== instance) return;
         hideState();
+        renderQualityBar(instance.levels || [], instance.currentLevel, lvl => {
+          if (hls === instance) instance.currentLevel = lvl;
+        });
         try { video.play().catch(() => {}); } catch (e) { /* autoplay blocked: controls remain */ }
       });
       instance.on(Hls.Events.ERROR, (_evt, data) => {

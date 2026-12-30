@@ -11,12 +11,38 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { getDb, ROOT } = require('../lib/db.mjs');
 const { PROVIDER_LABEL, buildEmbed } = require('../lib/providers.mjs');
+const { loadCatalog } = require('./catalog');
+const { resolveAnimeHeaven } = require('../lib/animeheaven.mjs');
+const { resolveAnimerco } = require('../lib/animerco.mjs');
+const { resolveAnime4up } = require('../lib/anime4up.mjs');
+const { resolveMovieSources } = require('../lib/movies.mjs');
 
 const SLUG_RE = /^[a-z0-9_-]{1,80}$/i;
 const NUM_RE = /^\d{1,5}$/;
 
 let hianime = null;
 try { hianime = require('../lib/hianime.mjs'); } catch (e) { hianime = null; }
+
+/* Arabic overlays generated at repo root (tracked): data-ar.js (titles/synopses) and dub.js (Arabic dub). */
+const vm = require('node:vm');
+const overlayCache = {};
+function loadWindowVar(file, key) {
+  const full = path.join(ROOT, file);
+  let st;
+  try { st = fs.statSync(full); } catch { return {}; }
+  const c = overlayCache[file];
+  if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.value;
+  try {
+    const sandbox = { window: {} };
+    vm.runInNewContext(fs.readFileSync(full, 'utf8'), sandbox, { timeout: 5000 });
+    const value = (sandbox.window && sandbox.window[key]) || {};
+    overlayCache[file] = { mtimeMs: st.mtimeMs, size: st.size, value };
+    return value;
+  } catch (err) {
+    console.warn('[watch] could not load', file + ':', err.message);
+    return {};
+  }
+}
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -115,23 +141,125 @@ async function buildSources(db, ep) {
   return out;
 }
 
+const romajiCache = new Map();
+async function getAniListTitles(anilistId) {
+  const id = Number(anilistId);
+  if (!Number.isInteger(id) || id <= 0) return [];
+  if (romajiCache.has(id)) return romajiCache.get(id);
+  try {
+    const res = await fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query: 'query($id:Int){Media(id:$id,type:ANIME){title{romaji english}}}',
+        variables: { id }
+      }),
+      signal: AbortSignal.timeout(4000)
+    });
+    if (!res.ok) return [];
+    const json = await res.json();
+    const t = json && json.data && json.data.Media && json.data.Media.title;
+    const out = [t && t.romaji, t && t.english].filter(Boolean);
+    romajiCache.set(id, out);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 /* ------------------------- payload ------------------------- */
 async function buildPayload(slug, number) {
+  const catalog = loadCatalog();
+  let catAnime = catalog && catalog.anime ? catalog.anime[slug] : null;
+  const AR = loadWindowVar('data-ar.js', 'ANINOVA_AR') || {};
+  const DUB_ALL = loadWindowVar('dub.js', 'ANINOVA_DUB') || {};
+  const DUB = DUB_ALL.entries || {};
+  const dub = DUB[slug] || null;
+  const ar = AR[slug] || null;
+  if (!catAnime && dub) {
+    catAnime = {
+      titleEn: dub.titleEn || dub.title || slug,
+      titleAr: dub.titleAr || '',
+      poster: dub.poster || '',
+      episodesTotal: dub.count || 0,
+      format: dub.movie ? 'MOVIE' : 'TV'
+    };
+  }
+
   const db = getDb();
   const anime = db.prepare('SELECT id, slug, title, poster, year, type, witanime_slug, ep_count FROM anime WHERE slug = ?').get(slug);
-  if (!anime) return null;
-  const ep = db.prepare('SELECT id, anime_id, number, title, witanime_path FROM episodes WHERE anime_id = ? AND number = ?').get(anime.id, number);
-  if (!ep) return null;
+  const ep = anime ? db.prepare('SELECT id, anime_id, number, title, witanime_path FROM episodes WHERE anime_id = ? AND number = ?').get(anime.id, number) : null;
 
-  const prevRow = db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number < ? ORDER BY number DESC LIMIT 1').get(anime.id, number);
-  const nextRow = db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number > ? ORDER BY number ASC LIMIT 1').get(anime.id, number);
-  const sources = await buildSources(db, ep);
+  if (!anime && !catAnime) return null;
+  if (!ep && !catAnime) return null;
+
+  const prevRow = anime ? db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number < ? ORDER BY number DESC LIMIT 1').get(anime.id, number) : null;
+  const nextRow = anime ? db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number > ? ORDER BY number ASC LIMIT 1').get(anime.id, number) : null;
+  const sources = ep ? await buildSources(db, ep) : [];
+
+  const hasArabic = sources.some(s => s.audio === 'ar-sub');
+  if (!sources.length || !hasArabic) {
+    const isMovie = (catAnime && catAnime.format === 'MOVIE') || Number(catAnime && catAnime.episodesTotal) === 1;
+    const titles = [];
+    const addTitle = t => { if (t && !titles.includes(t)) titles.push(t); };
+    if (catAnime && catAnime.titleEn) {
+      addTitle(catAnime.titleEn);
+      if (!isMovie) {
+        const colonPart = catAnime.titleEn.split(':')[0].trim();
+        if (colonPart && colonPart !== catAnime.titleEn) addTitle(colonPart);
+      }
+    }
+    if (catAnime && catAnime.anilistId) {
+      for (const t of await getAniListTitles(catAnime.anilistId)) addTitle(t);
+    }
+    if (anime && anime.title) addTitle(anime.title);
+    addTitle(slug.replace(/-/g, ' '));
+
+    const [animercoSources, a4uSources, enSources] = await Promise.all([
+      resolveAnimerco(titles, number, { isMovie }),
+      resolveAnime4up(titles, number, { isMovie }),
+      (!sources.length && !isMovie) ? resolveAnimeHeaven(titles, number) : Promise.resolve([])
+    ]);
+    for (const s of animercoSources) sources.push(s);
+    for (const s of a4uSources) sources.push(s);
+    for (const s of enSources) sources.push(s);
+
+    if (!sources.length || (isMovie && number === 1 && !animercoSources.length && !a4uSources.length)) {
+      if (number === 1 && (isMovie || !sources.length)) {
+        const movSources = await resolveMovieSources(titles, catAnime ? catAnime.year : null);
+        for (const s of movSources) sources.push(s);
+      }
+    }
+  }
+
+  /* Arabic dub tier: resolved live from Anime4up for catalog entries listed in dub.js. */
+  if (dub && Array.isArray(dub.episodes) && dub.episodes.map(Number).includes(Number(number))) {
+    const dubTitles = [];
+    const addDubTitle = t => { if (t && !dubTitles.includes(t)) dubTitles.push(t); };
+    addDubTitle(`${dub.title} مدبلج`);
+    if (catAnime && catAnime.titleEn) addDubTitle(`${catAnime.titleEn} مدبلج`);
+    try {
+      const dubSources = await resolveAnime4up(dubTitles, Number(number), { isMovie: !!dub.movie, dubbed: true });
+      for (const s of dubSources) {
+        const srcKey = s.src || s.url;
+        if (srcKey && !sources.some(x => (x.src || x.url) === srcKey)) sources.push(s);
+      }
+    } catch (err) {
+      console.warn('[watch] arabic dub unavailable:', err && err.message ? err.message : err);
+    }
+  }
+  sources.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+
+  const totalEps = Number((catAnime && catAnime.episodesTotal) || (anime && anime.ep_count) || (dub && dub.count) || 0);
+  const prev = prevRow ? prevRow.number : (number > 1 ? number - 1 : null);
+  const next = nextRow ? nextRow.number : (totalEps > 0 && number < totalEps ? number + 1 : null);
+  const animeTitle = (ar && ar.t) || (dub && dub.titleAr) || (catAnime && (catAnime.titleAr || catAnime.titleEn || catAnime.titleNative)) || (anime && anime.title) || slug;
 
   return {
-    anime: { slug: anime.slug, title: anime.title, poster: anime.poster || '' },
-    episode: { number: ep.number, title: epTitle(ep) },
-    prev: prevRow ? prevRow.number : null,
-    next: nextRow ? nextRow.number : null,
+    anime: { slug, title: animeTitle, poster: (catAnime && catAnime.poster) || (anime && anime.poster) || (dub && dub.poster) || '', dub: !!dub },
+    episode: { number, title: ep ? epTitle(ep) : `الحلقة ${number}` },
+    prev,
+    next,
     sources
   };
 }
@@ -210,7 +338,7 @@ pageRouter.get('/:slug/:number', async (req, res, next) => {
   const epName = payload.episode.title;
   const title = `${animeTitle} — ${epName} | مشاهدة مباشرة | أنمي نوفا`;
   const mirrorCount = payload.sources.length;
-  const description = `مشاهدة ${epName} من أنمي ${animeTitle} مترجمة عربيًا أونلاين. ${mirrorCount ? `${mirrorCount} سيرفر مشاهدة متاح الآن.` : 'لا توجد سيرفرات متاحة حاليًا.'} المصادر من مواقع خارجية، الموقع لا يستضيف ملفات.`.slice(0, 300);
+  const description = `مشاهدة ${epName} من أنمي ${animeTitle} مترجمة${payload.anime.dub ? ' ومدبلجة' : ''} عربيًا أونلاين. ${mirrorCount ? `${mirrorCount} سيرفر مشاهدة متاح الآن.` : 'لا توجد سيرفرات متاحة حاليًا.'} المصادر من مواقع خارجية، الموقع لا يستضيف ملفات.`.slice(0, 300);
   const image = payload.anime.poster || '';
 
   const metas = [

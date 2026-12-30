@@ -22,12 +22,19 @@
     .crumbs .sep { opacity: .5; }
     .watch-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
     .watch-main-col { min-width: 0; }
+    @keyframes stageFadeIn {
+      from { opacity: 0; transform: translate3d(0, 12px, 0) scale(.99); }
+      to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
     .watch-stage {
       position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius);
       overflow: hidden; background: #03050b; border: 1px solid var(--line-2);
       box-shadow: 0 24px 60px rgba(0, 0, 0, .55);
+      animation: stageFadeIn .45s var(--ease) both;
+      transition: border-color .3s ease, box-shadow .35s var(--ease);
     }
-    .watch-stage video, .watch-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+    .watch-stage:hover { border-color: rgba(0, 212, 255, .28); }
+    .watch-stage video, .watch-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; transition: opacity .25s ease; }
     .watch-stage video { object-fit: contain; }
     .watch-stage [hidden] { display: none !important; }
     .watch-state {
@@ -51,18 +58,22 @@
     .srv-btn {
       display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px;
       background: var(--panel-2); border: 1px solid var(--line); cursor: pointer;
-      font-size: .86rem; font-weight: 700; color: var(--muted); transition: .2s var(--ease); max-width: 100%;
+      font-size: .86rem; font-weight: 700; color: var(--muted);
+      transition: transform .22s var(--ease), background .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease;
+      max-width: 100%;
     }
-    .srv-btn:hover { color: var(--txt); border-color: var(--line-2); transform: translateY(-1px); }
-    .srv-btn.is-active { color: #fff; background: linear-gradient(120deg, rgba(124, 92, 255, .85), rgba(0, 212, 255, .7)); border-color: transparent; }
+    .srv-btn:hover { color: var(--txt); border-color: var(--line-2); transform: translateY(-2px); }
+    .srv-btn:active { transform: scale(.96); }
+    .srv-btn.is-active { color: #fff; background: linear-gradient(120deg, rgba(124, 92, 255, .88), rgba(0, 212, 255, .74)); border-color: transparent; box-shadow: 0 8px 24px -6px rgba(124, 92, 255, .55); }
     .srv-btn .badge { font-size: .68rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, .28); border: 1px solid rgba(255, 255, 255, .14); color: inherit; opacity: .92; }
     .srv-btn .badge.audio { direction: ltr; }
     .watch-nav { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
     .watch-nav a, .watch-nav span {
       display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 12px;
       background: var(--panel); border: 1px solid var(--line); font-size: .86rem; font-weight: 700; color: var(--muted);
+      transition: transform .22s var(--ease), border-color .25s ease, color .25s ease;
     }
-    .watch-nav a:hover { color: var(--txt); border-color: var(--c2); }
+    .watch-nav a:hover { color: var(--txt); border-color: var(--c2); transform: translateY(-2px); }
     .watch-nav span.is-off { opacity: .5; }
     .watch-side { display: grid; gap: 16px; position: sticky; top: 92px; min-width: 0; }
     .watch-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; }
@@ -159,6 +170,7 @@
         </div>
 
         <div class="watch-servers" id="sources" role="tablist" aria-label="سيرفرات المشاهدة"></div>
+        <div class="watch-servers" id="quality-bar" aria-label="جودة الفيديو" hidden></div>
         <nav class="watch-nav" id="watch-nav" aria-label="التنقل بين الحلقات"><!--NAV--></nav>
       </div>
 

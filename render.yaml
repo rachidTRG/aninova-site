@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: aninova-site
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: APP_URL
+        value: https://aninova-site.onrender.com
+      - key: DB_PATH
+        value: ./data/app.db
+      - key: APP_SECRET
+        generateValue: true
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: AUTO_SYNC
+        value: "1"
+      - key: DEV_OTP_IN_RESPONSE
+        value: "0"

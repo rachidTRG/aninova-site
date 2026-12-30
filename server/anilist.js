@@ -7,8 +7,7 @@ let lastRequestAt = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const PLATFORM_PRIORITY = [
-  'Crunchyroll', 'Netflix', 'Amazon Prime Video', 'Hulu', 'Disney Plus', 'HIDIVE', 'Bilibili TV',
-  'Tubi TV', 'iQ', 'Crackle', 'Hoopla', 'Star+', 'Bilibili', 'WeTV', 'Niconico Video', 'Adult Swim'
+  'Bilibili TV', 'Tubi TV', 'iQ', 'Crackle', 'Hoopla', 'Bilibili', 'WeTV', 'Niconico Video', 'YouTube'
 ];
 
 /* Compact field set for bulk catalog + daily sync (no streamingEpisodes to keep requests light). */

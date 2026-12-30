@@ -10,6 +10,19 @@ if (fs.existsSync(envPath)) {
   try { process.loadEnvFile(envPath); } catch (err) { console.warn('[env] could not load .env:', err.message); }
 }
 
+/* Fresh-host bootstrap: on hosts where data/ is not shipped (Render, Docker, any clean
+   checkout) the streaming DB is missing. Create data/aninova.db + seed the catalog from
+   data.js before the watch routes load, so /watch works on first boot with zero manual steps. */
+try {
+  const { DB_PATH: STREAM_DB } = require('../lib/db.mjs');
+  if (!fs.existsSync(STREAM_DB)) {
+    console.log('[init] streaming DB missing — creating', STREAM_DB);
+    require('node:child_process').execFileSync(process.execPath, [path.join(ROOT, 'db', 'init.mjs')], { cwd: ROOT, stdio: 'inherit', env: process.env });
+  }
+} catch (err) {
+  console.warn('[init] streaming DB bootstrap skipped:', err && err.message ? err.message : err);
+}
+
 const express = require('express');
 const compression = require('compression');
 const { db, DB_PATH } = require('./db');
@@ -71,6 +84,7 @@ app.use('/watch', watchRoutes.pageRouter);
 app.get('/privacy', pages.privacy);
 app.get('/terms', pages.terms);
 app.get('/about', pages.about);
+app.get('/dmca', pages.dmca);
 app.get(['/admin', '/admin/'], (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(ROOT, 'admin.html'));

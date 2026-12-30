@@ -56,7 +56,7 @@
    domain on HTTPS. See README.md → "الإعلانات والربح".
    ========================================================= */
 window.ANINOVA_ADS = {
-  consent: true,
+  consent: false,
 
   /* Adsterra banners — paste the banner KEY from your Adsterra dashboard.
      string shorthand: '32charhexkey'  OR  { key: '...', width: 728, height: 90 } */
