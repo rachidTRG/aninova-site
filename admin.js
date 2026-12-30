@@ -132,6 +132,28 @@
       </div>`).join('');
   }
 
+  /* T13 — alternative mirrors (streaming DB, provider mega / fshare4, priority 10). */
+  function renderMirrors() {
+    const ov = state.overview;
+    const box = $('#adm-mirror-list');
+    if (!ov || !box) return;
+    const list = Array.isArray(ov.mirrors) ? ov.mirrors : [];
+    if (!list.length) {
+      box.innerHTML = '<div class="adm-src-empty">لا توجد روابط بديلة بعد — الصق رابط Mega أو 4shared أعلاه.</div>';
+      return;
+    }
+    box.innerHTML = list.map(m => `
+      <div class="adm-src-row">
+        <div class="adm-src-main">
+          <span class="adm-pill">${esc(m.anime)}</span>
+          <span class="adm-ep">الحلقة ${esc(m.ep)}</span>
+          <span class="adm-srv">${esc(m.provider === 'mega' ? 'MEGA (أولوية 10)' : '4shared (أولوية 10)')}</span>
+        </div>
+        <a class="adm-src-url" href="${esc(m.url)}" target="_blank" rel="noopener noreferrer" title="${esc(m.url)}">${esc(m.url)}</a>
+        <button type="button" class="adm-btn danger sm" data-del-mirror="${m.id}">حذف</button>
+      </div>`).join('');
+  }
+
   function renderSeo() {
     const ov = state.overview;
     const base = ov.seo.appUrl;
@@ -144,6 +166,7 @@
       ['صفحة أنمي (نموذج)', `${base}/anime/${sample}`],
       ['سياسة الخصوصية', `${base}/privacy`],
       ['شروط الاستخدام', `${base}/terms`],
+      ['سياسة حقوق النشر (DMCA)', `${base}/dmca`],
       ['من نحن', `${base}/about`]
     ];
     $('#adm-seo-links').innerHTML = links.map(([label, url]) =>
@@ -187,7 +210,9 @@
     renderStats();
     fillAnimeSelect($('#adm-anime'), state.overview.catalog);
     fillAnimeSelect($('#adm-clear-anime'), state.overview.catalog);
+    fillAnimeSelect($('#adm-mirror-anime'), state.overview.catalog);
     renderSources();
+    renderMirrors();
     renderSeo();
   }
 
@@ -240,6 +265,46 @@
     } catch (err) {
       if (!reloadIfAuth(err)) showError(addError, err.message);
     } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /* ------------------------- alternative mirror (T13) ------------------------- */
+  const mirrorForm = $('#adm-mirror-form');
+  const mirrorError = $('#adm-mirror-error');
+  if (mirrorForm) mirrorForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    hideError(mirrorError);
+    const anime = $('#adm-mirror-anime').value;
+    const ep = $('#adm-mirror-ep').value.trim();
+    const url = $('#adm-mirror-url').value.trim();
+    const btn = mirrorForm.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const out = await api('/api/admin/mirrors', { method: 'POST', body: JSON.stringify({ anime, ep, url }) });
+      toast(`تم حفظ الرابط البديل (${out.mirror && out.mirror.provider === 'mega' ? 'MEGA' : '4shared'}) — سيظهر أولًا في المشغّل.`);
+      $('#adm-mirror-url').value = '';
+      await refresh();
+      $('#adm-mirror-url').focus();
+    } catch (err) {
+      if (!reloadIfAuth(err)) showError(mirrorError, err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  const mirrorListEl = $('#adm-mirror-list');
+  if (mirrorListEl) mirrorListEl.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-del-mirror]');
+    if (!btn) return;
+    const id = Number(btn.dataset.delMirror);
+    if (!id || !confirm('حذف هذا الرابط البديل؟')) return;
+    btn.disabled = true;
+    try {
+      await api(`/api/admin/mirrors/${id}`, { method: 'DELETE' });
+      toast('تم حذف الرابط البديل.');
+      await refresh();
+    } catch (err) {
+      if (!reloadIfAuth(err)) toast(err.message, true);
       btn.disabled = false;
     }
   });

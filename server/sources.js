@@ -4,6 +4,7 @@
 const express = require('express');
 const crypto = require('node:crypto');
 const { db } = require('./db');
+const { getDb: getStreamDb } = require('../lib/db.mjs');
 const { rateLimit, clientIp, sha256 } = require('./util');
 const { loadCatalog } = require('./catalog');
 const { adsConfigInfo, indexNowInfo, appUrl } = require('./seo');
@@ -15,6 +16,22 @@ const adminRouter = express.Router();
 const ANIME_RE = /^[a-z0-9_-]{1,40}$/i;
 const EP_RE = /^(?:\d{1,6}|s\d{1,4})$/;
 const SERVER_RE = /^[a-z0-9_.-]{0,32}$/;
+
+/* T13 — streaming-DB mirrors (Mega / 4shared) shown first in the player (priority 10). */
+function streamDbOrNull() {
+  try { return getStreamDb(); } catch (err) { return null; }
+}
+function listMirrors(slug) {
+  const sdb = streamDbOrNull();
+  if (!sdb) return [];
+  const base = `SELECT s.id, s.episode_id AS episodeId, a.slug AS anime, e.number AS ep, s.provider,
+                       s.server, s.url, s.file_id AS fileId, s.file_key AS fileKey, s.priority, s.alive, s.added_by AS addedBy
+                FROM sources s JOIN episodes e ON e.id = s.episode_id JOIN anime a ON a.id = e.anime_id
+                WHERE s.provider IN ('mega', 'fshare4')`;
+  return slug
+    ? sdb.prepare(base + ' AND a.slug = ? ORDER BY s.priority DESC, s.id DESC').all(slug)
+    : sdb.prepare(base + ' ORDER BY s.id DESC').all();
+}
 
 /* ------------------------- public: GET /api/sources ------------------------- */
 publicRouter.get('/', (req, res) => {
@@ -124,12 +141,13 @@ adminRouter.get('/overview', (req, res) => {
       const a = catalog.anime[id] || {};
       return {
         id,
-        titleEn: a.titleEn || a.titleAr || id,
+        titleEn: a.titleAr || a.titleEn || id,
         titleNative: a.titleNative || '',
         year: a.year || '',
         episodesTotal: a.episodesTotal || 0
       };
     }),
+    mirrors: listMirrors(''),
     sources: rows.map(r => ({
       id: r.id,
       animeId: r.anime_id,
@@ -161,6 +179,86 @@ adminRouter.get('/overview', (req, res) => {
       hasAdminToken: adminConfigured()
     }
   });
+});
+
+/* ------------------------- admin: alternative mirrors (T13) ------------------------- */
+adminRouter.get('/mirrors', (req, res) => {
+  const anime = String(req.query.anime || '').trim();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ mirrors: listMirrors(anime && ANIME_RE.test(anime) ? anime : '') });
+});
+
+adminRouter.post('/mirrors', async (req, res) => {
+  const b = req.body || {};
+  const anime = String(b.anime == null ? '' : b.anime).trim();
+  const ep = String(b.ep == null ? '' : b.ep).trim();
+  const rawUrl = String(b.url == null ? '' : b.url).trim();
+  const catalog = loadCatalog();
+  if (!ANIME_RE.test(anime) || !catalog.anime[anime]) return res.status(400).json({ error: 'الأنمي غير موجود في المكتبة.' });
+  if (!/^\d{1,5}$/.test(ep) || Number(ep) <= 0) return res.status(400).json({ error: 'رقم الحلقة غير صالح — أدخل رقمًا صحيحًا مثل 1 أو 12.' });
+  if (!rawUrl) return res.status(400).json({ error: 'الصق رابط Mega أو 4shared أولًا.' });
+
+  let norm;
+  try {
+    const { normalizeMirror } = await import('../lib/providers.mjs');
+    norm = normalizeMirror(rawUrl);
+  } catch (err) {
+    return res.status(400).json({ error: (err && err.message) || 'رابط غير مدعوم. المسموح: Mega (mega.nz) أو 4shared فقط.' });
+  }
+
+  const sdb = streamDbOrNull();
+  if (!sdb) return res.status(503).json({ error: 'قاعدة بيانات البث غير مهيأة بعد — شغّل node db/init.mjs.' });
+  const cat = catalog.anime[anime] || {};
+  const title = cat.titleAr || cat.titleEn || anime;
+  const year = Number.isFinite(Number(cat.year)) && Number(cat.year) > 0 ? Number(cat.year) : null;
+  const number = Number(ep);
+  const server = norm.provider; // 'mega' | 'fshare4' (matches sources CHECK + unique index)
+  try {
+    const tx = sdb.transaction(() => {
+      let a = sdb.prepare('SELECT id FROM anime WHERE slug = ?').get(anime);
+      if (!a) {
+        const ins = sdb.prepare("INSERT INTO anime (slug, title, year, poster, type, origin) VALUES (?, ?, ?, ?, ?, 'catalog')")
+          .run(anime, title, year, cat.poster || null, cat.format || null);
+        a = { id: Number(ins.lastInsertRowid) };
+      }
+      let e = sdb.prepare('SELECT id FROM episodes WHERE anime_id = ? AND number = ?').get(a.id, number);
+      if (!e) {
+        const ins = sdb.prepare('INSERT INTO episodes (anime_id, number, title) VALUES (?, ?, ?)').run(a.id, number, `الحلقة ${number}`);
+        e = { id: Number(ins.lastInsertRowid) };
+      }
+      const existing = sdb.prepare("SELECT id FROM sources WHERE episode_id = ? AND provider = ? AND IFNULL(server, '') = ?")
+        .get(e.id, norm.provider, server);
+      if (existing) {
+        sdb.prepare(`UPDATE sources SET kind = 'iframe', url = ?, file_id = ?, file_key = ?, quality = NULL,
+                       priority = 10, alive = 1, checked_at = NULL, added_by = 'admin' WHERE id = ?`)
+          .run(norm.url, norm.file_id || null, norm.file_key || null, existing.id);
+      } else {
+        sdb.prepare(`
+          INSERT INTO sources (episode_id, provider, kind, server, url, file_id, file_key, quality, audio, priority, alive, checked_at, added_by)
+          VALUES (?, ?, 'iframe', ?, ?, ?, ?, NULL, 'sub', 10, 1, NULL, 'admin')
+        `).run(e.id, norm.provider, server, norm.url, norm.file_id || null, norm.file_key || null);
+      }
+      return sdb.prepare(`SELECT s.id, s.episode_id AS episodeId, a.slug AS anime, e.number AS ep, s.provider,
+                                 s.server, s.url, s.file_id AS fileId, s.file_key AS fileKey, s.priority, s.alive, s.added_by AS addedBy
+                          FROM sources s JOIN episodes e ON e.id = s.episode_id JOIN anime a ON a.id = e.anime_id
+                          WHERE e.id = ? AND s.provider = ? AND s.server = ?`).get(e.id, norm.provider, server);
+    });
+    const mirror = tx();
+    res.status(201).json({ ok: true, mirror, embed: norm.embed });
+  } catch (err) {
+    console.error('[sources] mirror insert failed:', err.message);
+    res.status(500).json({ error: 'تعذّر حفظ الرابط البديل.' });
+  }
+});
+
+adminRouter.delete('/mirrors/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'معرّف غير صالح.' });
+  const sdb = streamDbOrNull();
+  if (!sdb) return res.status(503).json({ error: 'قاعدة بيانات البث غير مهيأة بعد.' });
+  const info = sdb.prepare("DELETE FROM sources WHERE id = ? AND provider IN ('mega', 'fshare4')").run(id);
+  if (!info.changes) return res.status(404).json({ error: 'الرابط البديل غير موجود.' });
+  res.json({ ok: true });
 });
 
 /* ------------------------- admin: add one source ------------------------- */
@@ -347,7 +445,7 @@ adminRouter.post('/indexnow', async (req, res) => {
   const urlList = [
     `${base}/`,
     ...Object.keys(catalog.anime).map(id => `${base}/anime/${encodeURIComponent(id)}`),
-    `${base}/privacy`, `${base}/terms`, `${base}/about`
+    `${base}/privacy`, `${base}/terms`, `${base}/dmca`, `${base}/about`
   ];
 
   try {

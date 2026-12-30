@@ -85,6 +85,27 @@
         </section>
 
         <section class="adm-card">
+          <h2>روابط بديلة (Mega / 4shared)</h2>
+          <p class="adm-hint">أضف رابط نسخة بديلة لحلقة معيّنة. يُحوَّل الرابط تلقائيًا إلى مشغّل داخل الموقع ويظهر <strong>أولًا</strong> في المشغّل (أولوية 10). الروابط غير المدعومة تُرفض برسالة واضحة.</p>
+          <form id="adm-mirror-form" class="adm-form">
+            <label>الأنمي
+              <select id="adm-mirror-anime" required></select>
+            </label>
+            <div class="adm-row">
+              <label>الحلقة
+                <input id="adm-mirror-ep" type="text" dir="ltr" placeholder="1" required autocomplete="off" />
+              </label>
+              <label>الرابط البديل
+                <input id="adm-mirror-url" type="url" dir="ltr" placeholder="https://mega.nz/file/..." required autocomplete="off" />
+              </label>
+            </div>
+            <button class="adm-btn primary" type="submit">إضافة الرابط البديل</button>
+            <p class="adm-error" id="adm-mirror-error" hidden></p>
+          </form>
+          <div id="adm-mirror-list" class="adm-src-list"></div>
+        </section>
+
+        <section class="adm-card">
           <h2>استيراد روابط دفعة واحدة</h2>
           <p class="adm-hint">الصق JSON بنفس صيغة <code>sources.js</code>. يمكنك أيضًا كتابة الرابط كنص فقط وسيُكتشف السيرفر تلقائيًا.</p>
           <form id="adm-import-form" class="adm-form">
