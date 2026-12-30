@@ -6,7 +6,7 @@ const { DatabaseSync } = require('node:sqlite');
 const ROOT = path.resolve(__dirname, '..');
 const DB_PATH = process.env.DB_PATH
   ? path.resolve(ROOT, process.env.DB_PATH)
-  : path.join(ROOT, 'data', 'app.db');
+  : (process.env.VERCEL ? '/tmp/app.db' : path.join(ROOT, 'data', 'app.db'));
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 

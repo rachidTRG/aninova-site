@@ -186,16 +186,17 @@ async function buildPayload(slug, number) {
     };
   }
 
-  const db = getDb();
-  const anime = db.prepare('SELECT id, slug, title, poster, year, type, witanime_slug, ep_count FROM anime WHERE slug = ?').get(slug);
-  const ep = anime ? db.prepare('SELECT id, anime_id, number, title, witanime_path FROM episodes WHERE anime_id = ? AND number = ?').get(anime.id, number) : null;
+  let db = null;
+  try { db = getDb(); } catch { db = null; }
+  const anime = db ? db.prepare('SELECT id, slug, title, poster, year, type, witanime_slug, ep_count FROM anime WHERE slug = ?').get(slug) : null;
+  const ep = (db && anime) ? db.prepare('SELECT id, anime_id, number, title, witanime_path FROM episodes WHERE anime_id = ? AND number = ?').get(anime.id, number) : null;
 
   if (!anime && !catAnime) return null;
   if (!ep && !catAnime) return null;
 
-  const prevRow = anime ? db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number < ? ORDER BY number DESC LIMIT 1').get(anime.id, number) : null;
-  const nextRow = anime ? db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number > ? ORDER BY number ASC LIMIT 1').get(anime.id, number) : null;
-  const sources = ep ? await buildSources(db, ep) : [];
+  const prevRow = (db && anime) ? db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number < ? ORDER BY number DESC LIMIT 1').get(anime.id, number) : null;
+  const nextRow = (db && anime) ? db.prepare('SELECT number FROM episodes WHERE anime_id = ? AND number > ? ORDER BY number ASC LIMIT 1').get(anime.id, number) : null;
+  const sources = (db && ep) ? await buildSources(db, ep) : [];
 
   const hasArabic = sources.some(s => s.audio === 'ar-sub');
   if (!sources.length || !hasArabic) {

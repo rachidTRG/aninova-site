@@ -122,41 +122,45 @@ app.use((err, req, res, next) => {
 
 let scheduler = null;
 
-const server = app.listen(PORT, () => {
-  const base = seo.appUrl();
-  const ads = seo.adsConfigInfo();
-  const adminReady = !!String(process.env.ADMIN_TOKEN || '').trim();
-  const catalog = loadCatalog();
-  const animeCount = Object.keys(catalog.anime).length;
-  console.log(`ANINOVA is running at ${base}`);
-  console.log(`  database : ${DB_PATH}`);
-  console.log(`  catalog  : ${animeCount} anime · ${catalog.updated || 'unknown date'} · last sync ${catalog.syncedAt || 'never'}`);
-  console.log(`  admin    : ${adminReady ? `${base}/admin (ADMIN_TOKEN is set)` : 'DISABLED — set ADMIN_TOKEN in .env'}`);
-  console.log(`  SEO      : ${base}/sitemap.xml · ${base}/robots.txt · per-anime pages at /anime/<id>`);
-  console.log(`  ads      : ${ads.configured ? `configured${ads.pubId ? ` (AdSense pub-${ads.pubId})` : ''}` : 'no network configured yet (placeholders shown)'}`);
-  console.log(`  SMTP     : ${smtpConfigured() ? 'configured' : 'NOT configured — verification codes print in this terminal'}`);
-  if (process.env.DEV_OTP_IN_RESPONSE === '1') console.log('  DEV_OTP_IN_RESPONSE=1 — codes are also returned by the API (turn off in production)');
-  console.log(`  Google   : ${process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET ? 'configured' : 'NOT configured — set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env'}`);
-  scheduler = startScheduler({
-    log: msg => console.log(msg)
+if (process.env.VERCEL) {
+  module.exports = app;
+} else {
+  const server = app.listen(PORT, () => {
+    const base = seo.appUrl();
+    const ads = seo.adsConfigInfo();
+    const adminReady = !!String(process.env.ADMIN_TOKEN || '').trim();
+    const catalog = loadCatalog();
+    const animeCount = Object.keys(catalog.anime).length;
+    console.log(`ANINOVA is running at ${base}`);
+    console.log(`  database : ${DB_PATH}`);
+    console.log(`  catalog  : ${animeCount} anime · ${catalog.updated || 'unknown date'} · last sync ${catalog.syncedAt || 'never'}`);
+    console.log(`  admin    : ${adminReady ? `${base}/admin (ADMIN_TOKEN is set)` : 'DISABLED — set ADMIN_TOKEN in .env'}`);
+    console.log(`  SEO      : ${base}/sitemap.xml · ${base}/robots.txt · per-anime pages at /anime/<id>`);
+    console.log(`  ads      : ${ads.configured ? `configured${ads.pubId ? ` (AdSense pub-${ads.pubId})` : ''}` : 'no network configured yet (placeholders shown)'}`);
+    console.log(`  SMTP     : ${smtpConfigured() ? 'configured' : 'NOT configured — verification codes print in this terminal'}`);
+    if (process.env.DEV_OTP_IN_RESPONSE === '1') console.log('  DEV_OTP_IN_RESPONSE=1 — codes are also returned by the API (turn off in production)');
+    console.log(`  Google   : ${process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET ? 'configured' : 'NOT configured — set GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env'}`);
+    scheduler = startScheduler({
+      log: msg => console.log(msg)
+    });
   });
-});
 
-server.on('error', err => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(`Port ${PORT} is already in use. Stop the other process or set PORT in .env.`);
-    process.exit(1);
+  server.on('error', err => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${PORT} is already in use. Stop the other process or set PORT in .env.`);
+      process.exit(1);
+    }
+    throw err;
+  });
+
+  function shutdown() {
+    if (scheduler) { try { scheduler.stop(); } catch (e) {} }
+    server.close(() => {
+      try { db.close(); } catch (e) {}
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 1500).unref();
   }
-  throw err;
-});
-
-function shutdown() {
-  if (scheduler) { try { scheduler.stop(); } catch (e) {} }
-  server.close(() => {
-    try { db.close(); } catch (e) {}
-    process.exit(0);
-  });
-  setTimeout(() => process.exit(0), 1500).unref();
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
