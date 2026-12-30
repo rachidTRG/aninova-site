@@ -1,0 +1,14 @@
+# T12 — hianime fallback API (aniwatch) bound to loopback only.
+#   docker compose -f docker-compose.hianime.yml up -d
+#   curl http://127.0.0.1:4000/api/v2/hianime/home
+# lib/hianime.mjs talks to HIANIME_API_URL (default http://127.0.0.1:4000), 1 request/second.
+services:
+  aniwatch:
+    image: ghcr.io/ghoshritesh12/aniwatch:latest
+    container_name: aninova-aniwatch
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      - PORT=4000
+      - NODE_ENV=production
