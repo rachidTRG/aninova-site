@@ -10,7 +10,8 @@
     "sync": "node tools/sync-daily.js",
     "catalog": "node tools/fetch-anime-data.js",
     "seo:check": "node tools/seo-check.js",
-    "test:watch": "node tools/watch-smoke-test.js"
+    "test:watch": "node tools/watch-smoke-test.js",
+    "smoke": "node test/smoke.mjs"
   },
   "engines": {
     "node": ">=22.13.0"
