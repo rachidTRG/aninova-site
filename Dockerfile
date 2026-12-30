@@ -4,9 +4,14 @@ FROM node:24-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Install production dependencies first for better layer caching
+# Install production dependencies first for better layer caching.
+# better-sqlite3 has no prebuilt binary for Node 24 on Alpine, so compile it with
+# python3/make/g++ and drop the build toolchain afterwards (runtime only needs libstdc++).
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN apk add --no-cache --virtual .build-deps python3 make g++ \
+ && npm ci --omit=dev \
+ && apk del .build-deps \
+ && npm cache clean --force
 
 # App code + seeded catalog (data.js)
 COPY . .
