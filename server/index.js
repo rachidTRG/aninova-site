@@ -122,7 +122,9 @@ app.use((err, req, res, next) => {
 
 let scheduler = null;
 
-if (process.env.VERCEL) {
+/* Listen whenever this file is the entrypoint (`node server/index.js`, the Docker CMD).
+   Only a host that require()s the app (e.g. a serverless wrapper) gets the Express app back. */
+if (require.main !== module) {
   module.exports = app;
 } else {
   const server = app.listen(PORT, () => {

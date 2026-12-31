@@ -17,14 +17,24 @@ RUN apk add --no-cache --virtual .build-deps python3 make g++ \
 COPY . .
 
 # The auto-updated catalog lives on a persistent volume (see docker-compose.yml).
-ENV PORT=3000 \
+# Vercel's container runtime forwards traffic to port 80 (EXPOSE is ignored there),
+# so that is the default; docker-compose.yml overrides PORT back to 3000.
+ENV PORT=80 \
     CATALOG_FILE=/app/storage/data.js \
     DB_PATH=/app/data/app.db
 
-EXPOSE 3000
+EXPOSE 80
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/api/health >/dev/null 2>&1 || exit 1
+  CMD wget -qO- "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 || exit 1
 
 # Copy the bundled catalog into the persistent volume on first boot, then start the server.
-CMD ["sh", "-c", "mkdir -p /app/storage /app/data && ([ -f /app/storage/data.js ] || cp /app/data.js /app/storage/data.js) && exec node server/index.js"]
+# Read-only hosts (Vercel) can't create /app/storage or /app/data, so fall back to /tmp:
+# SQLite + catalog then live per instance and are discarded when the instance scales down.
+CMD mkdir -p /app/storage /app/data 2>/dev/null; \
+    if ! { [ -w /app/data ] && [ -w /app/storage ]; } then \
+      mkdir -p /tmp/aninova \
+      && export DB_PATH=/tmp/aninova/app.db ANINOVA_DB=/tmp/aninova/aninova.db CATALOG_FILE=/tmp/aninova/data.js; \
+    fi; \
+    { [ -f "$CATALOG_FILE" ] || cp /app/data.js "$CATALOG_FILE"; } \
+    && exec node server/index.js
